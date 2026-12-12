@@ -1,0 +1,43 @@
+name: release
+
+# a version tag makes a draft release, a manual run only builds
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # the app is built against this version and ships with it
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12.10"
+
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm run tauri build -- --no-bundle
+      - run: python scripts/package.py $env:GITHUB_REF_NAME.Replace("/", "-")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StratBench
+          path: src-tauri/target/package/StratBench
+          if-no-files-found: error
+
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME (Get-Item src-tauri/target/package/*.zip).FullName --draft --verify-tag --generate-notes
