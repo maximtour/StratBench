@@ -2,6 +2,8 @@
 
 A desktop app for testing Python trading strategies on Monte Carlo simulations of your own data. Built with Tauri, Rust and TypeScript.
 
+![Results of a strategy across 200 simulated paths](screenshots/results.png)
+
 ## Features
 
 - **Your own data:** import OHLC or single-value CSVs, one per ticker, and view them as lines or candles.
@@ -13,6 +15,22 @@ A desktop app for testing Python trading strategies on Monte Carlo simulations o
 - **Trades:** see every order on the chart of a simulated path.
 - **Results:** equity spread, final returns, max drawdowns and trade stats across all paths.
 - **Optimisation:** test every combination of parameter values, then compare them on a heatmap and ranked list.
+
+## Screenshots
+
+All taken with the [example data and `lead_lag` strategy](#examples).
+
+**Simulated price:** one of the generated paths.
+
+![Candle chart of a simulated path](screenshots/simulation.png)
+
+**Trades:** every order the strategy made on a path.
+
+![Candle chart with trades marked and the order history](screenshots/trades.png)
+
+**Optimisation:** 80 parameter combinations, each tested on 200 paths.
+
+![Heatmap and ranking of parameter combinations](screenshots/optimisation.png)
 
 ## Getting started
 
@@ -101,6 +119,7 @@ src-tauri/           simulation engine (Rust)
 strategy_template/   starting point for a strategy
 data_template/       example of each CSV type
 tests/               example data and strategies
+screenshots/         images for this README
 ```
 
 ## Credits
