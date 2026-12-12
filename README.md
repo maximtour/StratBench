@@ -32,7 +32,11 @@ All taken with the [example data and `lead_lag` strategy](#examples).
 
 ![Heatmap and ranking of parameter combinations](screenshots/optimisation.png)
 
-## Getting started
+## Download
+
+Get the Windows zip from the [latest release](https://github.com/maximtour/StratBench/releases/latest), extract it and run `StratBench.exe`. Python is included.
+
+## Running from source
 
 You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs), Python 3 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
