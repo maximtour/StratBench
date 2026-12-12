@@ -1,0 +1,30 @@
+# Lead-lag test strategy for the data in tests/data (TEST, PEER, TEMP).
+
+name        = "Lead-lag (PEER + temperature -> TEST)"
+description = "Trades TEST on PEER's last return and the last temperature change, which lead TEST by one bar in the test data."
+version     = "1.0.0"
+author      = "StratBench tests"
+
+[data]
+tickers      = ["TEST", "PEER", "TEMP"]
+timeframe    = "1h"
+max_lookback = 2
+
+[capital]
+starting_capital = 10000.0
+currency         = "USD"
+
+[execution]
+commission_per_order = 0.0
+commission_bps       = 1.0     # 0.01% of each trade's value
+slippage_bps         = 1.0     # fills 0.01% worse than the open
+allow_fractional     = false
+
+[params]
+trade         = "TEST"
+leader        = "PEER"
+weather       = "TEMP"
+threshold     = 0.002   # minimum signal (a log return) before taking a position
+temp_weight   = 0.0017  # signal per degree of temperature change (TEMP_BETA / LEAD_BETA in the data)
+position_size = 1.0     # fraction of equity per position (1.0 = all of it)
+allow_short   = true

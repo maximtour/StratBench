@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>StratBench</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <div class="shell">
+      <!-- ── left: workspace ─────────────────────────────────────── -->
+      <aside class="panel left" aria-label="Workspace">
+        <div class="panel-title">Workspace</div>
+
+        <div class="tree">
+          <div class="tree-group">
+            <div id="step-data" class="tree-head">
+              <span class="step">1</span>
+              Data
+            </div>
+            <button id="drop-zone" type="button" class="drop-row" title="One .csv per ticker. The file name is the ticker">
+              <span class="icon icon-upload"></span>
+              <span id="file-name" class="file-name">Drop or choose .csv files</span>
+            </button>
+            <dl id="data-facts" class="tree-facts" hidden>
+              <dt>Tickers</dt><dd id="data-tickers"></dd>
+              <dt>Rows</dt><dd id="data-rows"></dd>
+              <dt>Size</dt><dd id="data-size"></dd>
+              <dt>From</dt><dd id="data-first"></dd>
+              <dt>To</dt><dd id="data-last"></dd>
+              <dt title="Bars per year, worked out from the dates. Used to annualise Sharpe and volatility">Bars/yr</dt><dd id="data-year"></dd>
+            </dl>
+          </div>
+
+          <div class="tree-group sim-group">
+            <div id="step-sims" class="tree-head">
+              <span class="step">2</span>
+              Simulations
+            </div>
+            <p id="sims-loaded" class="tree-note">Needs data first</p>
+
+            <div id="sim-body" class="sim-body" hidden>
+              <div class="field">
+                <label class="field-label" for="mc-count">Number of simulations</label>
+                <div class="sim-row">
+                  <input id="mc-count" class="input" type="number" min="1" step="1" value="100" />
+                  <button id="mc-btn" class="sim-btn" disabled title="Generate Monte Carlo simulations (Ctrl+G)">Generate</button>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="mc-horizon">Path length (bars)</label>
+                <input id="mc-horizon" class="input" type="number" min="1" step="1" value="252" />
+              </div>
+              <p id="mc-estimate" class="hint" aria-live="polite"></p>
+
+              <div class="field">
+                <label class="field-label" for="sampling-select">Sampling</label>
+                <div class="sim-row">
+                  <select id="sampling-select" class="input" aria-describedby="sampling-tip"></select>
+                  <button id="sampling-cog" class="sampling-cog" type="button" title="Sampling settings" aria-label="Sampling settings" aria-controls="sampling-settings" hidden>
+                    <span class="icon icon-settings"></span>
+                  </button>
+                </div>
+                <div id="sampling-settings" class="sampling-settings" hidden></div>
+              </div>
+
+              <div id="path-field" class="field path-field" hidden>
+                <button id="path-toggle" class="path-toggle" type="button" aria-expanded="true" aria-controls="path-list" title="Show or hide the path list">
+                  <span class="icon icon-chevron chevron"></span>
+                  <span class="field-label">Paths <span id="path-count" class="path-count"></span></span>
+                </button>
+                <ol id="path-list" class="path-list" role="listbox" aria-label="Simulated paths" tabindex="0"></ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="tree-group">
+            <div id="step-strategy" class="tree-head">
+              <span class="step">3</span>
+              Strategy
+            </div>
+            <button id="strat-drop-zone" type="button" class="drop-row">
+              <span class="icon icon-upload"></span>
+              <span id="strat-file-name" class="file-name">Drop or choose a strategy .zip</span>
+            </button>
+            <p id="strat-loaded" class="tree-note">No strategy loaded</p>
+          </div>
+        </div>
+
+        <!-- always visible -->
+        <div class="run-foot">
+          <p id="run-hint" class="hint" aria-live="polite"></p>
+          <button id="run-btn" class="sim-btn run-btn" disabled title="Run the strategy over every simulated path (Ctrl+Enter)">Run strategy</button>
+        </div>
+      </aside>
+
+      <!-- ── centre: chart viewport ──────────────────────────────── -->
+      <section class="panel viewport" aria-label="Charts and results">
+        <div class="panel-title">
+          <div id="view-tabs" class="tabs" role="tablist" aria-label="View">
+            <button id="tab-candles" class="tab active" role="tab" aria-selected="true" aria-controls="view-candles" title="Ctrl+1">View</button>
+            <button id="tab-paths" class="tab" role="tab" aria-selected="false" aria-controls="view-paths" tabindex="-1" title="Ctrl+2">Simulated price</button>
+            <button id="tab-trades" class="tab" role="tab" aria-selected="false" aria-controls="view-trades" tabindex="-1" title="Ctrl+3">Trades</button>
+            <button id="tab-results" class="tab" role="tab" aria-selected="false" aria-controls="view-results" tabindex="-1" title="Ctrl+4">Results</button>
+            <button id="tab-optimisation" class="tab" role="tab" aria-selected="false" aria-controls="view-optimisation" tabindex="-1" title="Ctrl+5">Optimisation</button>
+          </div>
+        </div>
+
+        <!-- controls of the view -->
+        <div class="view-toolbar">
+          <label id="ticker-control" class="opt-control">Ticker
+            <select id="ticker-select" class="input" disabled>
+              <option>No data</option>
+            </select>
+          </label>
+          <div id="path-mode" class="mode-toggle" role="group" aria-label="Chart type" hidden>
+            <button id="mode-line" class="mode-btn active" aria-pressed="true">Line</button>
+            <button id="mode-candles" class="mode-btn" aria-pressed="false">Candles</button>
+          </div>
+          <div id="trades-controls" class="trades-controls" hidden>
+            <label class="opt-control">Ticker <select id="trades-ticker" class="input"></select></label>
+            <button id="trades-random" class="sim-btn quiet-btn" title="Show the trades of a random simulated path">Random path</button>
+          </div>
+          <div id="opt-tabs" class="mode-toggle" role="group" aria-label="Optimisation" hidden>
+            <button id="opt-tab-setup" class="mode-btn active" aria-pressed="true">Setup</button>
+            <button id="opt-tab-results" class="mode-btn" aria-pressed="false">Heatmap</button>
+          </div>
+          <span id="chart-hint" class="chart-hint" hidden>Scroll to zoom, drag to pan, double-click to fit</span>
+          <span id="view-detail" class="title-detail"></span>
+        </div>
+
+        <div id="view-candles" role="tabpanel" aria-labelledby="tab-candles" class="viewport-body">
+          <p id="candles-empty" class="chart-empty">Add one .csv per ticker to see its prices. Columns: time, open, high, low, close (volume is optional), or time, value.</p>
+          <canvas id="candle-canvas" role="img" aria-label="Price chart" class="candle-canvas" hidden></canvas>
+          <div id="ohlc-readout" class="readout" hidden>
+            <span id="ro-time" class="ro-time"></span>
+            <span id="ro-ohlc" class="ro-group">
+              <span>O <b id="ro-open"></b></span>
+              <span>H <b id="ro-high"></b></span>
+              <span>L <b id="ro-low"></b></span>
+              <span>C <b id="ro-close"></b></span>
+              <span id="ro-vol-wrap">V <b id="ro-volume"></b></span>
+            </span>
+            <span id="ro-val-wrap" class="ro-group" hidden>Value <b id="ro-value"></b></span>
+            <b id="ro-change"></b>
+          </div>
+        </div>
+
+        <div id="view-paths" role="tabpanel" aria-labelledby="tab-paths" class="viewport-body" hidden>
+          <p id="chart-empty" class="chart-empty">Add your .csv files, then press Generate to see simulated paths.</p>
+
+          <div id="path-view" class="path-view" hidden>
+            <div class="chart-axis">
+              <span id="axis-max"></span>
+              <span id="axis-min"></span>
+            </div>
+            <svg id="path-svg" role="img" aria-label="Simulated path" class="chart-svg" viewBox="0 0 600 240" preserveAspectRatio="none">
+              <line id="path-start" class="chart-start" x1="0" x2="600" />
+              <polyline id="path-line" class="chart-line" />
+            </svg>
+
+            <div class="overlay">
+              <span id="path-change" class="path-change"></span>
+              <span id="legend-sim" class="legend legend-sim">simulated</span>
+              <span>Steps 0 to <span id="axis-end"></span></span>
+            </div>
+          </div>
+
+          <canvas id="sim-canvas" role="img" aria-label="Simulated candles" class="candle-canvas" hidden></canvas>
+          <div id="sim-readout" class="readout" hidden>
+            <span id="sro-time" class="ro-time"></span>
+            <span id="sro-ohlc" class="ro-group">
+              <span>O <b id="sro-open"></b></span>
+              <span>H <b id="sro-high"></b></span>
+              <span>L <b id="sro-low"></b></span>
+              <span>C <b id="sro-close"></b></span>
+              <span id="sro-vol-wrap">V <b id="sro-volume"></b></span>
+            </span>
+            <span id="sro-val-wrap" class="ro-group" hidden>Value <b id="sro-value"></b></span>
+            <b id="sro-change"></b>
+          </div>
+        </div>
+
+        <div id="view-trades" role="tabpanel" aria-labelledby="tab-trades" class="viewport-body trades-body" hidden>
+          <p id="trades-empty" class="chart-empty">Run a strategy to see its trades on a simulated path.</p>
+
+          <div id="trades-layout" class="trades-layout" hidden>
+            <div class="trades-chart">
+              <canvas id="trades-canvas" role="img" aria-label="Simulated candles with trades" class="candle-canvas"></canvas>
+              <div id="trades-readout" class="readout">
+                <span id="tro-time" class="ro-time"></span>
+                <span id="tro-ohlc" class="ro-group">
+                  <span>O <b id="tro-open"></b></span>
+                  <span>H <b id="tro-high"></b></span>
+                  <span>L <b id="tro-low"></b></span>
+                  <span>C <b id="tro-close"></b></span>
+                  <span id="tro-vol-wrap">V <b id="tro-volume"></b></span>
+                </span>
+                <span id="tro-val-wrap" class="ro-group" hidden>Value <b id="tro-value"></b></span>
+                <b id="tro-change"></b>
+              </div>
+              <div class="trades-legend">
+                <span class="tl-buy">Buy</span>
+                <span class="tl-sell">Sell</span>
+                <span class="tl-exit">Exit</span>
+                <span class="tl-long">Long</span>
+                <span class="tl-short">Short</span>
+              </div>
+            </div>
+
+            <aside class="orders">
+              <div class="orders-head">
+                <span>Order history</span>
+                <span id="orders-count" class="title-detail"></span>
+              </div>
+              <div class="orders-scroll">
+                <table class="orders-table">
+                  <thead>
+                    <tr><th>Step</th><th>Side</th><th>Qty</th><th>Price</th><th>Position</th></tr>
+                  </thead>
+                  <tbody id="orders-body"></tbody>
+                </table>
+                <p id="orders-empty" class="orders-empty" hidden>No trades on this path.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <div id="view-results" role="tabpanel" aria-labelledby="tab-results" class="viewport-body results-body" hidden>
+          <p id="results-empty" class="chart-empty">Run a strategy to see how it did across every simulated path.</p>
+
+          <div id="results" class="results" hidden>
+            <div id="res-tiles" class="res-tiles"></div>
+
+            <section class="res-card">
+              <h3 class="res-title">Equity</h3>
+              <p id="res-equity-sub" class="res-sub"></p>
+              <div id="res-equity" role="img" aria-label="Equity over time" class="res-chart res-chart-tall"></div>
+            </section>
+
+            <div class="res-pair">
+              <section class="res-card">
+                <h3 class="res-title">Final return</h3>
+                <p class="res-sub">How common each final return was across paths. The grey line marks 0%</p>
+                <div id="res-ret-dist" role="img" aria-label="Distribution of final returns" class="res-chart"></div>
+              </section>
+              <section class="res-card">
+                <h3 class="res-title">Max drawdown</h3>
+                <p class="res-sub">How common each largest peak-to-trough fall was across paths</p>
+                <div id="res-dd-dist" role="img" aria-label="Distribution of max drawdowns" class="res-chart"></div>
+              </section>
+            </div>
+
+            <div class="res-pair res-pair-wide">
+              <section class="res-card">
+                <h3 class="res-title">Per path</h3>
+                <table id="res-table" class="res-table"></table>
+              </section>
+              <section class="res-card">
+                <h3 class="res-title">Trades, all paths</h3>
+                <dl id="res-trades" class="facts res-facts"></dl>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <div id="view-optimisation" role="tabpanel" aria-labelledby="tab-optimisation" class="viewport-body opt-body" hidden>
+          <!-- ranges, paths and processes -->
+          <div id="opt-setup" class="opt-setup">
+            <section class="res-card">
+              <h3 class="res-title">Parameter ranges</h3>
+              <p class="res-sub">Tick the parameters to search. Every combination of their values is tested.</p>
+              <table class="opt-table">
+                <thead>
+                  <tr><th>Parameter</th><th>Min</th><th>Max</th><th>Step</th><th>Values</th></tr>
+                </thead>
+                <tbody id="opt-ranges"></tbody>
+              </table>
+              <p id="opt-fixed" class="res-sub opt-fixed"></p>
+            </section>
+
+            <section class="res-card">
+              <h3 class="res-title">Search settings</h3>
+              <div class="opt-settings">
+                <label class="field">
+                  <span class="field-label">Simulated paths per variant</span>
+                  <input id="opt-paths" class="input" type="number" min="1" step="1" value="200" />
+                  <span class="opt-note">New paths are generated for each search, sampled as set under Simulations.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Path length (bars)</span>
+                  <input id="opt-horizon" class="input" type="number" min="1" step="1" value="252" />
+                  <span id="opt-time" class="opt-note"></span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Processes</span>
+                  <input id="opt-processes" class="input" type="number" min="1" step="1" />
+                  <span id="opt-cores" class="opt-note"></span>
+                </label>
+              </div>
+
+              <dl class="facts opt-facts">
+                <dt>Strategy variants</dt><dd id="opt-variants">–</dd>
+                <dt>Total backtests</dt><dd id="opt-backtests">–</dd>
+                <dt title="Not counting libraries the strategy imports (numpy, models, ...), which every process loads">Estimated RAM</dt><dd id="opt-ram">–</dd>
+                <dt title="Simulated paths are kept on disk while the search runs, then deleted">Temporary disk space</dt><dd id="opt-disk">–</dd>
+              </dl>
+
+              <div class="opt-run-row">
+                <button id="opt-run" class="sim-btn run-btn" disabled>Run optimisation</button>
+                <span id="opt-blocked" class="opt-note"></span>
+              </div>
+            </section>
+          </div>
+
+          <!-- heatmap and ranked list -->
+          <div id="opt-results" class="opt-results" hidden>
+            <p id="opt-empty" class="chart-empty">Run an optimisation from the Setup tab to see its results.</p>
+
+            <div id="opt-layout" class="opt-layout" hidden>
+              <div id="heat-panel" class="heat-panel">
+                <div class="opt-controls">
+                  <label class="opt-control">Across <select id="heat-x" class="input"></select></label>
+                  <label class="opt-control">Up <select id="heat-y" class="input"></select></label>
+                  <label class="opt-control">Colour by <select id="heat-metric" class="input"></select></label>
+                </div>
+                <div id="heat-slice" class="opt-controls" title="The heatmap shows the variants with these values" hidden></div>
+
+                <div class="heat-plot">
+                  <span id="heat-y-name" class="heat-y-name"></span>
+                  <div id="heat-grid" class="heat-grid"></div>
+                  <span id="heat-x-name" class="heat-x-name"></span>
+                </div>
+
+                <div id="heat-legend" class="heat-legend">
+                  <span id="heat-worst"></span>
+                  <span id="heat-ramp" class="heat-ramp"></span>
+                  <span id="heat-best"></span>
+                  <span class="chart-hint heat-hint">Scroll to zoom, drag to pan, double-click to fit</span>
+                </div>
+              </div>
+
+              <aside class="rank">
+                <div class="orders-head">
+                  <span>Ranking</span>
+                  <span id="rank-note" class="title-detail"></span>
+                </div>
+                <div class="rank-controls">
+                  <label class="opt-control">Rank by <select id="rank-metric" class="input"></select></label>
+                  <p id="opt-applied" class="opt-note"></p>
+                </div>
+                <div class="orders-scroll rank-scroll">
+                  <table class="orders-table rank-table">
+                    <thead id="rank-head"></thead>
+                    <tbody id="rank-body"></tbody>
+                  </table>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── bottom centre: console ──────────────────────────────── -->
+      <section class="panel console" aria-label="Console">
+        <div class="panel-title">
+          <span>Console</span>
+          <button id="console-clear" class="link-btn">Clear console</button>
+        </div>
+        <ol id="console-log" class="console-log" aria-live="polite"></ol>
+      </section>
+
+      <!-- ── right: properties ───────────────────────────────────── -->
+      <aside class="panel right" aria-label="Properties">
+        <div class="panel-title">Properties</div>
+
+        <p id="props-empty" class="props-empty">Add a strategy .zip to see its settings.</p>
+
+        <div id="strat-view" class="props" hidden>
+          <details open>
+            <summary>Strategy</summary>
+            <div class="section">
+              <p id="strat-name" class="strat-name"></p>
+              <p id="strat-meta" class="strat-meta"></p>
+              <p id="strat-desc" class="strat-desc"></p>
+            </div>
+          </details>
+
+          <details open>
+            <summary>Data &amp; capital</summary>
+            <dl class="section facts">
+              <dt>Tickers</dt>
+              <dd id="strat-tickers" class="chips"></dd>
+              <dt>Timeframe</dt>
+              <dd id="strat-timeframe"></dd>
+              <dt>Max lookback</dt>
+              <dd id="strat-lookback"></dd>
+              <dt>Starting capital</dt>
+              <dd id="strat-capital"></dd>
+            </dl>
+          </details>
+
+          <details open>
+            <summary>
+              Parameters
+            </summary>
+            <div id="param-list" class="section param-list"></div>
+          </details>
+        </div>
+      </aside>
+    </div>
+
+    <div id="heat-tip" class="res-tip heat-tip" hidden></div>
+
+    <!-- ── pop-up: strategy run progress ───────────────────────── -->
+    <div id="run-modal" class="modal-backdrop" hidden>
+      <div id="run-dialog" class="modal panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="run-modal-title">
+        <div class="panel-title">
+          <span id="run-modal-title">Running strategy</span>
+          <span id="run-modal-pct" class="title-detail">0%</span>
+        </div>
+        <div class="modal-body">
+          <div id="run-progress" class="progress" role="progressbar" aria-labelledby="run-modal-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="run-progress-fill" class="progress-fill"></div>
+          </div>
+          <p id="run-progress-text" class="hint">Starting workers…</p>
+          <div class="modal-foot">
+            <span id="run-time-left" class="run-time-left"></span>
+            <button id="run-cancel" class="sim-btn quiet-btn">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- sampling tooltip -->
+    <div id="sampling-tip" class="res-tip sampling-tip" role="tooltip" hidden></div>
+  </body>
+</html>

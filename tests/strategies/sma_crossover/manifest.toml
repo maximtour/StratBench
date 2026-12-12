@@ -1,0 +1,23 @@
+# SMA crossover test strategy for the data in tests/data. A plain baseline: it has no
+# edge on this data, which makes it a useful comparison for the lead-lag strategy.
+
+name        = "SMA crossover"
+description = "Goes long when the fast SMA crosses above the slow SMA, exits when it crosses below."
+version     = "0.2.0"
+author      = "StratBench tests"
+
+[data]
+tickers      = ["TEST", "PEER"]
+timeframe    = "1h"
+max_lookback = 31
+
+[capital]
+starting_capital = 10000.0
+currency         = "USD"
+
+[params]
+trade         = ["TEST", "PEER"]  # tickers to trade (TEMP is a temperature, not something to buy)
+fast_period   = 8
+slow_period   = 30
+position_size = 1.0               # fraction of equity per trade (1.0 = all of it)
+allow_short   = false

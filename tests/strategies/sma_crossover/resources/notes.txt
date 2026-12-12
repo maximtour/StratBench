@@ -1,0 +1,2 @@
+Placeholder resource so the importer's resources/ handling gets exercised.
+Real strategies would put models, lookup tables or extra data here.

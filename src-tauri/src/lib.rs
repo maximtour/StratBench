@@ -1,0 +1,35 @@
+mod io; // importing and saving files
+pub mod models;
+mod optimisation; // brute-force parameter search
+mod processes; // starts the worker processes
+mod sampling; // picks the days of each path
+mod simulation; // makes the paths and runs strategies
+mod system; // checks the memory
+mod validation;
+
+use models::AppData;
+
+// worker modes, called from main.rs
+pub use optimisation::search_worker_main as run_search_worker;
+pub use simulation::worker_main as run_worker;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init()) // file picker
+        .manage(AppData::default())
+        .invoke_handler(tauri::generate_handler![
+            io::import_csv,
+            io::get_series,
+            io::load_strategy,
+            optimisation::run_optimisation,
+            processes::cancel_run,
+            simulation::run_monte_carlo,
+            simulation::get_path,
+            simulation::run_strategy,
+            system::memory_budget,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
