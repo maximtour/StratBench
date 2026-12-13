@@ -1,67 +1,130 @@
+<div align="center">
+
 # StratBench
 
-A desktop app for testing Python trading strategies on Monte Carlo simulations of your own data. Built with Tauri, Rust and TypeScript.
+**Test Python trading strategies on Monte Carlo simulations of your own data.**
+
+[![Latest release](https://img.shields.io/github/v/release/maximtour/StratBench?color=2563eb)](https://github.com/maximtour/StratBench/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2ebd85)](LICENSE)
+
+[Download](#download) · [Screens](#screens) · [Usage](#usage) · [Examples](#examples) · [Writing a strategy](#writing-a-strategy) · [Running from source](#running-from-source)
 
 ![Results of a strategy across 200 simulated paths](screenshots/results.png)
 
-## Features
+</div>
 
-- **Your own data:** import OHLC or single-value CSVs, one per ticker, and view them as lines or candles.
-- **Monte Carlo simulations:** build new price paths from your real bars. Every ticker uses the same sampled bars, so they keep moving together.
-- **Two sampling techniques:** Polis-White keeps runs of consecutive bars and picks their length from the data. Random Historic picks single bars or windows.
-- **Python strategies:** go long or short on any number of tickers.
-- **Trading costs:** set commission and slippage per strategy.
-- **Parallel runs:** strategies run across multiple processes.
-- **Trades:** see every order on the chart of a simulated path.
-- **Results:** equity spread, final returns, max drawdowns and trade stats across all paths.
-- **Optimisation:** test every combination of parameter values, or search faster with gradient descent, then compare them on a heatmap and ranked list.
-
-## Screenshots
-
-All taken with the [example data and `lead_lag` strategy](#examples).
-
-**Simulated price:** one of the generated paths.
-
-![Candle chart of a simulated path](screenshots/simulation.png)
-
-**Trades:** every order the strategy made on a path.
-
-![Candle chart with trades marked and the order history](screenshots/trades.png)
-
-**Optimisation:** 80 parameter combinations, each tested on 200 paths.
-
-![Heatmap and ranking of parameter combinations](screenshots/optimisation.png)
+A single backtest only shows how a strategy did on one history. StratBench builds hundreds of new price paths from your real bars and runs your strategy on all of them, so you can see the spread of outcomes. It's a desktop app built with Tauri, Rust and TypeScript.
 
 ## Download
 
 Get the Windows zip from the [latest release](https://github.com/maximtour/StratBench/releases/latest), extract it and run `StratBench.exe`. Python is included.
 
-## Running from source
+## Features
 
-You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs), Python 3 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+| | |
+|---|---|
+| **Your own data** | Import OHLC or single-value CSVs, one per ticker, and view them as candles or lines. |
+| **Monte Carlo simulations** | Build new price paths from your real bars. Every ticker uses the same sampled bars, so they keep moving together. |
+| **Two sampling techniques** | Polis-White keeps runs of consecutive bars and picks their length from the data. Random Historic picks single bars or windows. |
+| **Python strategies** | Go long or short on any number of tickers. |
+| **Trading costs** | Set commission and slippage per strategy. |
+| **Trades** | See every order on the chart of a simulated path. |
+| **Results** | Equity spread, final returns, max drawdowns and trade stats across all paths. |
+| **Optimisation** | Test every combination of parameter values, or search faster with gradient descent, then compare them on a heatmap and ranked list. |
+| **Parallel runs** | Strategies and searches run across multiple processes. |
 
-```
-npm install
-npm run tauri dev
-```
+## Screens
 
-To build an installer, run `npm run tauri build`.
+All taken with the [example data and `lead_lag` strategy](#examples). The data is generated with an edge built in, so the results look better than real markets would. Click a screenshot to enlarge it.
 
-## Running the tests
+### Data
 
-Run `npm install` first. From the project folder, test the user interface:
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/data.png"><img src="screenshots/data.png" alt="Candles"></a>
+      <p><b>Candles</b><br>OHLC tickers, with zoom and pan. The strategy's settings are on the right.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/data-value.png"><img src="screenshots/data-value.png" alt="Single values"></a>
+      <p><b>Single values</b><br>Any other series your strategy reads, like a temperature.</p>
+    </td>
+  </tr>
+</table>
 
-```
-npm test
-```
+### Simulated price
 
-From `src-tauri`, test the simulation engine (needs Python 3):
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/simulation.png"><img src="screenshots/simulation.png" alt="Candles"></a>
+      <p><b>Candles</b><br>One of 200 paths built from the real bars.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/simulation-line.png"><img src="screenshots/simulation-line.png" alt="Line"></a>
+      <p><b>Line</b><br>The same path with its total change.</p>
+    </td>
+  </tr>
+</table>
 
-```
-cargo test
-```
+### Trades
 
-The tests use temporary folders and never touch your saved runs.
+Every buy, sell and exit on a path, with the long and short periods shaded and the full order history.
+
+![Candle chart with trades marked and the order history](screenshots/trades.png)
+
+### Results
+
+The [first screenshot](#stratbench) shows the summary and equity spread. Further down are the distributions and trade stats.
+
+![Distributions of returns and drawdowns, with a table of stats per path](screenshots/results-detail.png)
+
+### Optimisation
+
+Hover over a variant to see all its results, or click it to use its parameters.
+
+![Heatmap and ranking of 80 parameter combinations](screenshots/optimisation.png)
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/optimisation-setup.png"><img src="screenshots/optimisation-setup.png" alt="Brute force"></a>
+      <p><b>Brute force</b><br>Tests every combination of the ranges you pick.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/gradient-setup.png"><img src="screenshots/gradient-setup.png" alt="Gradient descent"></a>
+      <p><b>Gradient descent</b><br>Moves random starting points towards a better target.</p>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/gradient.png"><img src="screenshots/gradient.png" alt="Gradient descent results"></a>
+      <p><b>Gradient descent results</b><br>Only 135 of the 340 combinations were tested, the gaps were skipped.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/progress.png"><img src="screenshots/progress.png" alt="Progress"></a>
+      <p><b>Progress</b><br>Live progress and time left, and you can cancel.</p>
+    </td>
+  </tr>
+</table>
+
+### Getting started
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/start.png"><img src="screenshots/start.png" alt="First launch"></a>
+      <p><b>First launch</b><br>The steps on the left show what to add next.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/sampling.png"><img src="screenshots/sampling.png" alt="Sampling settings"></a>
+      <p><b>Sampling settings</b><br>Each technique explains what it does and when to use it.</p>
+    </td>
+  </tr>
+</table>
 
 ## Usage
 
@@ -69,6 +132,7 @@ The tests use temporary folders and never touch your saved runs.
 2. **Simulations:** pick a sampling technique and press **Generate**.
 3. **Strategy:** drop a strategy `.zip`.
 4. **Run strategy:** see how it did in the Trades and Results tabs.
+5. **Optimisation:** tick the parameters to search, set their ranges and press **Run optimisation**.
 
 | CSV type | Columns |
 |---|---|
@@ -76,6 +140,12 @@ The tests use temporary folders and never touch your saved runs.
 | Single value | `time, value` |
 
 See [data_template](data_template) for an example of each.
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>5</kbd> | Switch tabs |
+| <kbd>Ctrl</kbd> + <kbd>G</kbd> | Generate simulations |
+| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Run the strategy |
 
 ## Examples
 
@@ -132,6 +202,33 @@ def evaluate(ctx):
 | `tickers` | Every ticker |
 | `t` | Current bar number |
 | `cash`, `equity` | Account values |
+
+## Running from source
+
+You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs), Python 3 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+```
+npm install
+npm run tauri dev
+```
+
+To build an installer, run `npm run tauri build`.
+
+## Running the tests
+
+Run `npm install` first. From the project folder, test the user interface:
+
+```
+npm test
+```
+
+From `src-tauri`, test the simulation engine (needs Python 3):
+
+```
+cargo test
+```
+
+The tests use temporary folders and never touch your saved runs.
 
 ## Project structure
 
