@@ -145,3 +145,7 @@ fn read_progress(run_dir: &Path, process: usize) -> Option<usize> {
     let text = std::fs::read_to_string(run_dir.join(format!("progress_{process}"))).ok()?;
     text.trim().parse().ok()
 }
+
+#[cfg(test)]
+#[path = "tests/processes.rs"]
+mod tests;

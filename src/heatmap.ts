@@ -607,8 +607,16 @@ function fillMetricSelects() {
 // ---------- public api ----------
 
 // show a search, returns the variant count
-export function showSearchResults(run: SearchRun, params: Record<string, unknown>): number {
+export function showSearchResults(
+  run: SearchRun,
+  params: Record<string, unknown>,
+  target?: string, // metric to start on
+): number {
   fillMetricSelects();
+  if (target) {
+    $<HTMLSelectElement>("#heat-metric").value = target;
+    $<HTMLSelectElement>("#rank-metric").value = target;
+  }
   names = run.search.params;
   baseParams = params;
   selected = null;

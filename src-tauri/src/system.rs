@@ -9,3 +9,7 @@ pub fn memory_budget() -> Result<u64, String> {
     sys.refresh_memory();
     Ok(sys.total_memory().saturating_sub(HEADROOM))
 }
+
+#[cfg(test)]
+#[path = "tests/system.rs"]
+mod tests;

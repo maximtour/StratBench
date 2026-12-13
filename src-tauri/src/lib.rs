@@ -1,3 +1,4 @@
+mod gradient; // gradient descent parameter search
 mod io; // importing and saving files
 pub mod models;
 mod optimisation; // brute-force parameter search
@@ -7,9 +8,14 @@ mod simulation; // makes the paths and runs strategies
 mod system; // checks the memory
 mod validation;
 
+#[cfg(test)]
+#[path = "tests/common.rs"]
+mod tests_common; // helpers of the tests
+
 use models::AppData;
 
 // worker modes, called from main.rs
+pub use gradient::gradient_worker_main as run_gradient_worker;
 pub use optimisation::search_worker_main as run_search_worker;
 pub use simulation::worker_main as run_worker;
 
@@ -20,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init()) // file picker
         .manage(AppData::default())
         .invoke_handler(tauri::generate_handler![
+            gradient::run_gradient_optimisation,
             io::import_csv,
             io::get_series,
             io::load_strategy,

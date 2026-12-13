@@ -74,7 +74,7 @@ pub fn run_search(
 }
 
 // folder that deletes itself
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl Drop for TempDir {
     fn drop(&mut self) {
@@ -93,7 +93,7 @@ fn save_variants(temp_dir: &Path, variants: &[toml::Table]) -> Result<(), String
 }
 
 // save every path to its own file
-fn save_paths(
+pub(crate) fn save_paths(
     temp_dir: &Path,
     series: &HashMap<String, Series>,
     sim_count: usize,
@@ -125,7 +125,7 @@ fn save_chunks(
     sim_count: usize,
     processes: usize,
 ) -> Result<usize, String> {
-    let chunk_size = variant_count.div_ceil(processes.max(1));
+    let chunk_size = variant_count.div_ceil(processes);
     let process_count = variant_count.div_ceil(chunk_size);
 
     // for each process
@@ -177,7 +177,7 @@ fn create_variants(
 }
 
 // every value to test
-fn setting_values(
+pub(crate) fn setting_values(
     setting: &toml::Value,
     default: &toml::Value, // value from the manifest
 ) -> Vec<toml::Value> {
@@ -219,7 +219,7 @@ fn range_values(range: &toml::Value) -> Vec<f64> {
 }
 
 // merge the results, one level per param
-fn save_search(
+pub(crate) fn save_search(
     run_dir: &Path,  // run folder
     temp_dir: &Path, // temp folder
     process_count: usize,
@@ -303,37 +303,22 @@ fn run_search_worker(
             // load the params
             let variant: toml::Table = load_msgpack(&temp_dir.join(format!("variant_{v}.msgpack")))
                 .map_err(PyRuntimeError::new_err)?;
-            let params: Py<PyDict> = pythonize::pythonize(py, &variant)?
-                .cast_into::<PyDict>()?
-                .unbind();
-
-            // compile the strategy once per variant
-            let module = PyModule::from_code(py, &source, c"strategy.py", c"strategy")?;
-            let evaluate = module.getattr("evaluate")?;
-
-            // run it on every path
-            let mut paths = Vec::with_capacity(sim_count);
-            for i in 0..sim_count {
-                // load the path
-                let simulation: HashMap<String, SimSeries> =
-                    load_msgpack(&temp_dir.join(format!("path_{i}.msgpack")))
-                        .map_err(PyRuntimeError::new_err)?;
-
-                paths.push(run_path(
-                    &evaluate,
-                    &params,
-                    &simulation,
-                    &tickers,
-                    manifest,
-                )?);
-
-                // fine if it fails
-                done += 1;
-                let _ = std::fs::write(progress_path, done.to_string());
-            }
 
             // only keep the summary
-            results.push(variant_result(&paths, manifest.capital.starting_capital));
+            results.push(run_variant(
+                py,
+                &source,
+                &variant,
+                temp_dir,
+                &tickers,
+                sim_count,
+                manifest,
+                &mut || {
+                    // fine if it fails
+                    done += 1;
+                    let _ = std::fs::write(progress_path, done.to_string());
+                },
+            )?);
         }
 
         Ok(results)
@@ -341,6 +326,46 @@ fn run_search_worker(
     .map_err(|e| e.to_string())?; // catch any errors
 
     save_msgpack(output_path, &results)
+}
+
+// run one variant on every path
+pub(crate) fn run_variant(
+    py: Python<'_>,
+    source: &std::ffi::CStr, // strategy code
+    variant: &toml::Table,   // params of the variant
+    temp_dir: &Path,         // where the paths are
+    tickers: &[String],      // ticker order
+    sim_count: usize,
+    manifest: &Manifest,       // capital and fill rules
+    on_path: &mut dyn FnMut(), // called after every path
+) -> PyResult<VariantResult> {
+    let params: Py<PyDict> = pythonize::pythonize(py, variant)?
+        .cast_into::<PyDict>()?
+        .unbind();
+
+    // compile the strategy once per variant
+    let module = PyModule::from_code(py, source, c"strategy.py", c"strategy")?;
+    let evaluate = module.getattr("evaluate")?;
+
+    // run it on every path
+    let mut paths = Vec::with_capacity(sim_count);
+    for i in 0..sim_count {
+        // load the path
+        let simulation: HashMap<String, SimSeries> =
+            load_msgpack(&temp_dir.join(format!("path_{i}.msgpack")))
+                .map_err(PyRuntimeError::new_err)?;
+
+        paths.push(run_path(
+            &evaluate,
+            &params,
+            &simulation,
+            tickers,
+            manifest,
+        )?);
+        on_path();
+    }
+
+    Ok(variant_result(&paths, manifest.capital.starting_capital))
 }
 
 // run one path and keep how it ended
@@ -547,3 +572,7 @@ pub async fn run_optimisation(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[cfg(test)]
+#[path = "tests/optimisation.rs"]
+mod tests;

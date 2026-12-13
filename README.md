@@ -14,7 +14,7 @@ A desktop app for testing Python trading strategies on Monte Carlo simulations o
 - **Parallel runs:** strategies run across multiple processes.
 - **Trades:** see every order on the chart of a simulated path.
 - **Results:** equity spread, final returns, max drawdowns and trade stats across all paths.
-- **Optimisation:** test every combination of parameter values, then compare them on a heatmap and ranked list.
+- **Optimisation:** test every combination of parameter values, or search faster with gradient descent, then compare them on a heatmap and ranked list.
 
 ## Screenshots
 
@@ -46,6 +46,22 @@ npm run tauri dev
 ```
 
 To build an installer, run `npm run tauri build`.
+
+## Running the tests
+
+Run `npm install` first. From the project folder, test the user interface:
+
+```
+npm test
+```
+
+From `src-tauri`, test the simulation engine (needs Python 3):
+
+```
+cargo test
+```
+
+The tests use temporary folders and never touch your saved runs.
 
 ## Usage
 
@@ -94,7 +110,7 @@ A strategy is a `.zip` with these files at the top level:
 | `strategy.py` | The strategy code |
 | `resources/` | Extra files (optional, strategies can't read them yet) |
 
-`strategy.py` defines `evaluate(ctx)`, which is called at the close of every bar. The orders it returns fill at the next bar's open.
+`strategy.py` defines `evaluate(ctx)`, which is called at the close of every bar. The orders it returns fill at the next bar's open. Every `quantity` must be a number above 0, anything else (like `nan`) stops the run.
 
 ```python
 def evaluate(ctx):
@@ -103,6 +119,8 @@ def evaluate(ctx):
 
     bar = ctx.history("AAPL", 1)[-1]
     quantity = int(0.1 * ctx.equity / bar.close)
+    if quantity <= 0:
+        return []  # too expensive
     return [{"ticker": "AAPL", "side": "buy", "quantity": quantity}]
 ```
 
@@ -122,7 +140,9 @@ src/                 user interface (TypeScript)
 src-tauri/           simulation engine (Rust)
 strategy_template/   starting point for a strategy
 data_template/       example of each CSV type
+src-tauri/src/tests/ engine tests (Rust)
 tests/               example data and strategies
+tests/ui/            user interface tests (TypeScript)
 screenshots/         images for this README
 ```
 

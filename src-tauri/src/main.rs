@@ -9,6 +9,7 @@ fn main() {
     let worker_result = match args.get(1).map(String::as_str) {
         Some("--worker") => Some(stratbench_lib::run_worker(&args[2..])),
         Some("--search-worker") => Some(stratbench_lib::run_search_worker(&args[2..])),
+        Some("--gradient-worker") => Some(stratbench_lib::run_gradient_worker(&args[2..])),
         _ => None,
     };
 

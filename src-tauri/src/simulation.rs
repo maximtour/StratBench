@@ -166,7 +166,7 @@ pub(crate) fn fill_orders(
         let open = ctx.sim[&order.ticker].bar(fill_t).open;
 
         // we can only fill positive quantities
-        if order.quantity <= 0.0 {
+        if !order.quantity.is_finite() || order.quantity <= 0.0 {
             return Err(PyValueError::new_err(format!(
                 "order quantity must be > 0 (got {} for {}); use side to sell",
                 order.quantity, order.ticker
@@ -220,11 +220,8 @@ pub fn run_simulations(
     let simulations = load_sims(simulations_path)?;
     let simulation_count = simulations.len();
 
-    if simulation_count == 0 {
-        return Err("Generate simulations first".to_string());
-    }
     // max one process per simulation
-    let process_count = process_count.clamp(1, simulation_count);
+    let process_count = process_count.min(simulation_count);
 
     // create the run folder
     let run_dir = create_run_dir()?;
@@ -468,9 +465,6 @@ pub async fn run_strategy(
     // copy what we need from the state
     let strategy = strategy_with_params(&state, &params)?;
     let sims = state.sims.lock().unwrap().clone();
-    if sims.is_empty() {
-        return Err("Generate simulations first".to_string());
-    }
 
     // use another thread so the ui doesn't freeze
     tauri::async_runtime::spawn_blocking(move || {
@@ -548,10 +542,6 @@ pub fn get_path(
 ) -> Result<SimPath, String> {
     let sims = state.sims.lock().unwrap();
 
-    if sims.is_empty() {
-        return Err("Generate simulations first".to_string());
-    }
-
     let series = sims
         .get(index)
         .ok_or(format!("no path {index} (there are {})", sims.len()))?
@@ -567,3 +557,7 @@ pub fn get_path(
         series,                  // for the candle chart
     })
 }
+
+#[cfg(test)]
+#[path = "tests/simulation.rs"]
+mod tests;

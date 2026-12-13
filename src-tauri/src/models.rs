@@ -47,6 +47,8 @@ pub struct Manifest {
 pub struct DataRequirements {
     pub tickers: Vec<String>,
     #[serde(default)]
+    pub timeframe: String, // only shown in the ui
+    #[serde(default)]
     pub max_lookback: usize,
 }
 
@@ -449,9 +451,46 @@ pub struct VariantResult {
     pub ruin_rate: f64, // share of paths that hit zero
 }
 
+// what the gradient search improves
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    MedianSharpe,
+    MedianEquity,
+    P5Equity,
+    MedianDrawdown,
+    P95Drawdown,
+    LossRate,
+    RuinRate,
+}
+
+// settings of the gradient search
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GradientSettings {
+    pub target: Target,
+    pub alpha: f64,            // step size, 0.1 = 10% of the range
+    pub max_iterations: usize, // per starting point
+    pub points: usize,         // random starting points
+}
+
+// everything a gradient worker needs
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GradientJob {
+    pub settings: GradientSettings,
+    pub params: toml::Table,         // params we don't search
+    pub names: Vec<String>,          // params we search
+    pub axes: Vec<Vec<toml::Value>>, // every value of each param
+    pub starts: Vec<Vec<usize>>,     // starting points, one index per param
+    pub sim_count: usize,
+}
+
 // sent to the ui after a search
 #[derive(Debug, Serialize)]
 pub struct SearchRun {
     pub search: serde_json::Value, // params and results
     pub run_dir: String,           // where it was saved
 }
+
+#[cfg(test)]
+#[path = "tests/models.rs"]
+mod tests;

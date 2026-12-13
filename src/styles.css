@@ -1702,6 +1702,11 @@ details[open] > summary::before {
   margin-top: 10px;
 }
 
+.opt-method {
+  width: fit-content;
+  margin-top: 10px;
+}
+
 .opt-facts {
   margin: 14px 0;
   padding-top: 12px;

@@ -22,14 +22,18 @@ use crate::validation::{
 
 // import the csv of one ticker, ohlc or single values
 pub fn import_series(path: &str) -> Result<Series, String> {
-    let mut reader = csv::Reader::from_path(path).map_err(|e| e.to_string())?;
+    // ignore spaces around the commas
+    let mut reader = csv::ReaderBuilder::new()
+        .trim(csv::Trim::All)
+        .from_path(path)
+        .map_err(|e| e.to_string())?;
 
-    // ignore case and spaces in the headers
+    // ignore case in the headers
     let headers: csv::StringRecord = reader
         .headers()
         .map_err(|e| e.to_string())?
         .iter()
-        .map(|h| h.trim().to_lowercase())
+        .map(|h| h.to_lowercase())
         .collect();
     let kind = detect_series_kind(&headers)?;
     reader.set_headers(headers.clone());
@@ -66,10 +70,6 @@ pub fn import_series(path: &str) -> Result<Series, String> {
 
 // import one csv per ticker, file name = ticker
 pub fn import_tickers(paths: &[String]) -> Result<HashMap<String, Series>, String> {
-    if paths.is_empty() {
-        return Err("No CSV files to import".into());
-    }
-
     let mut all: HashMap<String, Series> = HashMap::new();
 
     for path in paths {
@@ -385,3 +385,7 @@ pub fn get_series(ticker: String, state: State<'_, AppData>) -> Result<Series, S
         .cloned()
         .ok_or(format!("no imported ticker {ticker}"))
 }
+
+#[cfg(test)]
+#[path = "tests/io.rs"]
+mod tests;

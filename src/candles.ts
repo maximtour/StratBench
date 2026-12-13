@@ -415,5 +415,5 @@ function niceStep(raw: number): number {
 
 // "2026-01-01t09:00:00" -> "2026-01-01 09:00"
 export function shortTime(time: string): string {
-  return time.replace("T", " ").replace(/:00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "");
+  return time.replace("T", " ").replace(/(\d\d:\d\d):00(\.0+)?(Z|[+-]\d\d:?\d\d)?$/, "$1");
 }

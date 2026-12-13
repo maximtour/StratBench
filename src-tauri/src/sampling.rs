@@ -34,16 +34,10 @@ pub fn sample_days(
     sample(&series, num_sims, horizon, &sampling.settings)
 }
 
-// check the settings from the ui
+// ctrl+g can skip the ui check for this
 pub fn check_sampling(sampling: &Sampling) -> Result<(), String> {
     let settings = &sampling.settings;
 
-    if !(0.0..=100.0).contains(&settings.window_percent) {
-        return Err("window chance must be from 0 to 100%".to_string());
-    }
-    if settings.window_min == 0 {
-        return Err("min window size must be 1 or more".to_string());
-    }
     if settings.window_min > settings.window_max {
         return Err("min window size can't be bigger than the max".to_string());
     }
@@ -213,3 +207,7 @@ fn next_day(day: usize, len: usize) -> usize {
 fn shortest_series(series: &[&Series]) -> usize {
     series.iter().map(|s| s.len()).min().unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "tests/sampling.rs"]
+mod tests;

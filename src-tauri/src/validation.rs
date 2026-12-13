@@ -85,3 +85,7 @@ pub fn validate_strategy(strategy: &Strategy) -> Result<(), Box<dyn std::error::
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "tests/validation.rs"]
+mod tests;

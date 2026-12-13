@@ -271,7 +271,7 @@
           <div id="opt-setup" class="opt-setup">
             <section class="res-card">
               <h3 class="res-title">Parameter ranges</h3>
-              <p class="res-sub">Tick the parameters to search. Every combination of their values is tested.</p>
+              <p id="opt-about" class="res-sub"></p>
               <table class="opt-table">
                 <thead>
                   <tr><th>Parameter</th><th>Min</th><th>Max</th><th>Step</th><th>Values</th></tr>
@@ -283,6 +283,42 @@
 
             <section class="res-card">
               <h3 class="res-title">Search settings</h3>
+              <div id="opt-method" class="mode-toggle opt-method" role="group" aria-label="Search method">
+                <button id="opt-method-brute" class="mode-btn active" aria-pressed="true">Brute force</button>
+                <button id="opt-method-gradient" class="mode-btn" aria-pressed="false">Gradient descent</button>
+              </div>
+
+              <!-- only for gradient descent -->
+              <div id="opt-gradient" class="opt-settings" hidden>
+                <label class="field">
+                  <span class="field-label">Target</span>
+                  <select id="opt-target" class="input">
+                    <option value="median_sharpe">Highest median Sharpe</option>
+                    <option value="median_equity">Highest median final equity</option>
+                    <option value="p5_equity">Highest 5th percentile final equity</option>
+                    <option value="median_drawdown">Lowest median max drawdown</option>
+                    <option value="p95_drawdown">Lowest 95th percentile max drawdown</option>
+                    <option value="loss_rate">Fewest paths that lost money</option>
+                    <option value="ruin_rate">Fewest paths ruined</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Alpha (step size)</span>
+                  <input id="opt-alpha" class="input" type="number" min="0" max="1" step="any" value="0.1" />
+                  <span class="opt-note">Share of the range moved per step, 0.1 is 10%. Halves when a step doesn't help.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Max iterations per point</span>
+                  <input id="opt-iterations" class="input" type="number" min="1" step="1" value="20" />
+                  <span class="opt-note">A point stops early once it can't improve.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Starting points</span>
+                  <input id="opt-points" class="input" type="number" min="1" step="1" value="32" />
+                  <span class="opt-note">Placed at random. More points are less likely to miss the best values.</span>
+                </label>
+              </div>
+
               <div class="opt-settings">
                 <label class="field">
                   <span class="field-label">Simulated paths per variant</span>

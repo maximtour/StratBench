@@ -45,6 +45,7 @@ let host: Host;
 let ranges: Range[] = [];
 let tickerCount = { ohlc: 0, value: 0 };
 let running = false;
+let gradient = false; // false = brute force
 
 // ---------- range maths ----------
 
@@ -76,6 +77,17 @@ function variantCount(): number | null {
   return total;
 }
 
+// most variants the search can test, null if invalid
+function testedCount(): number | null {
+  const total = variantCount();
+  if (total === null || !gradient) return total;
+
+  // each iteration tests both neighbours of every param + the next point
+  const searched = ranges.filter((r) => Number(rangeCount(r)) > 1).length;
+  const perPoint = 1 + readCount("#opt-iterations") * (2 * searched + 1);
+  return Math.min(total, readCount("#opt-points") * perPoint);
+}
+
 // starting range, 5 values around the current one
 function defaultRange(p: ParamState): Range {
   const kind = p.kind as Range["kind"];
@@ -99,19 +111,33 @@ function defaultRange(p: ParamState): Range {
 const readCount = (id: string) => Number($<HTMLInputElement>(id).value);
 const isCount = (n: number) => Number.isInteger(n) && n >= 1;
 
+// processes that get work
+const usedProcesses = (variants: number, processes: number) =>
+  Math.min(processes, variants, gradient ? readCount("#opt-points") : Infinity);
+
 // ram of the whole search
 function estimateRam(variants: number, paths: number, processes: number): number {
   const steps = readCount("#opt-horizon") + 1; // +1 for the starting bar
   const onePath = steps * (tickerCount.ohlc * BAR_IN_MEMORY + tickerCount.value * VALUE_IN_MEMORY);
   const worker = WORKER_BASE + 2 * onePath + paths * PATH_RESULT; // the strategy has its own copy
 
-  return Math.min(processes, variants) * worker + variants * VARIANT_RESULT;
+  return usedProcesses(variants, processes) * worker + variants * VARIANT_RESULT;
 }
 
 // size of the temp files
 function estimateDisk(paths: number): number {
   const steps = readCount("#opt-horizon") + 1;
   return paths * steps * (tickerCount.ohlc * BAR_ON_DISK + tickerCount.value * VALUE_ON_DISK);
+}
+
+// what's wrong with the gradient settings, "" if nothing
+function gradientProblem(): string {
+  const alpha = readCount("#opt-alpha");
+  if (!ranges.some((r) => Number(rangeCount(r)) > 1)) return "Give at least one parameter 2 or more values.";
+  if (!(alpha > 0 && alpha <= 1)) return "Alpha must be above 0 and at most 1.";
+  if (!isCount(readCount("#opt-iterations"))) return "Max iterations must be a whole number of 1 or more.";
+  if (!isCount(readCount("#opt-points"))) return "Starting points must be a whole number of 1 or more.";
+  return "";
 }
 
 // why we can't start, "" if we can
@@ -121,6 +147,7 @@ function blockedReason(variants: number | null, paths: number, processes: number
   if (variants === null) return "Fix the highlighted ranges.";
   if (getParamValues() === null) return "Fix the highlighted values in Properties.";
   if (!ranges.some((r) => r.search)) return "Tick at least one parameter to search.";
+  if (gradient && gradientProblem()) return gradientProblem();
   if (!isCount(paths)) return "Number of paths must be a whole number of 1 or more.";
   if (!isCount(readCount("#opt-horizon"))) return "Path length must be a whole number of 1 or more.";
   if (!isCount(processes)) return "Processes must be a whole number of 1 or more.";
@@ -130,19 +157,21 @@ function blockedReason(variants: number | null, paths: number, processes: number
 
 // update the totals and the button
 function refreshSummary() {
-  const variants = variantCount();
+  const variants = testedCount();
   const paths = readCount("#opt-paths");
   const processes = readCount("#opt-processes");
   const horizon = readCount("#opt-horizon");
-  const valid = variants !== null && isCount(paths) && isCount(horizon) && isCount(processes);
+  const valid = variants !== null && isCount(paths) && isCount(horizon) && isCount(processes)
+    && (!gradient || gradientProblem() === "");
+  const upTo = gradient ? "Up to " : ""; // points can stop early
 
   const time = isCount(horizon) ? barsToTime(horizon) : "";
   $("#opt-time").textContent = time ? `About ${time} of your data.` : "";
 
-  $("#opt-variants").textContent = variants === null ? "–" : variants.toLocaleString();
+  $("#opt-variants").textContent = variants === null || (gradient && !valid) ? "–" : upTo + variants.toLocaleString();
 
   const backtests = valid ? variants * paths : 0;
-  $("#opt-backtests").textContent = valid ? backtests.toLocaleString() : "–";
+  $("#opt-backtests").textContent = valid ? upTo + backtests.toLocaleString() : "–";
   $("#opt-backtests").classList.toggle("over", backtests > LARGE_RUN_COUNT);
 
   const ram = valid ? estimateRam(variants, paths, processes) : 0;
@@ -246,6 +275,14 @@ function renderRanges() {
 
 // ---------- running ----------
 
+// extra settings of the gradient search, same as models.rs
+const gradientSettings = () => ({
+  target: $<HTMLSelectElement>("#opt-target").value,
+  alpha: readCount("#opt-alpha"),
+  max_iterations: readCount("#opt-iterations"),
+  points: readCount("#opt-points"),
+});
+
 async function runSearch() {
   const params = getParamValues();
   if (!params) return;
@@ -258,12 +295,16 @@ async function runSearch() {
 
   const paths = readCount("#opt-paths");
   const horizon = readCount("#opt-horizon");
+  const descent = gradient ? gradientSettings() : null;
   running = true;
   refreshSummary();
   const started = performance.now();
 
   try {
-    const run = await runWithProgress<SearchRun>("Running optimisation", "backtests", "run_optimisation", {
+    const unit = descent ? "iterations" : "backtests";
+    const command = descent ? "run_gradient_optimisation" : "run_optimisation";
+    const run = await runWithProgress<SearchRun>("Running optimisation", unit, command, {
+      ...(descent && { settings: descent }),
       params,
       ranges: { params: settings },
       simCount: paths,
@@ -272,7 +313,7 @@ async function runSearch() {
       processes: readCount("#opt-processes"),
     });
 
-    const count = showSearchResults(run, params);
+    const count = showSearchResults(run, params, descent?.target);
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     const summary = `${count.toLocaleString()} variants × ${paths.toLocaleString()} paths × ${horizon.toLocaleString()} bars`;
     host.setDetail(summary);
@@ -285,6 +326,18 @@ async function runSearch() {
     running = false;
     refreshSummary();
   }
+}
+
+// switch between brute force and gradient descent
+function setMethod(useGradient: boolean) {
+  gradient = useGradient;
+  pressButton($("#opt-method-brute"), !gradient);
+  pressButton($("#opt-method-gradient"), gradient);
+  $("#opt-gradient").hidden = !gradient;
+  $("#opt-about").textContent = gradient
+    ? "Tick the parameters to search. Random points in their ranges move towards better values."
+    : "Tick the parameters to search. Every combination of their values is tested.";
+  refreshSummary();
 }
 
 function setOptimisationTab(tab: "setup" | "results") {
@@ -304,11 +357,14 @@ export function initOptimisation(h: Host) {
   processes.value = String(cores);
   $("#opt-cores").textContent = `This computer can run ${cores} at once.`;
 
-  for (const id of ["#opt-paths", "#opt-horizon", "#opt-processes"]) $(id).addEventListener("input", refreshSummary);
+  const inputs = ["#opt-paths", "#opt-horizon", "#opt-processes", "#opt-alpha", "#opt-iterations", "#opt-points"];
+  for (const id of inputs) $(id).addEventListener("input", refreshSummary);
+  $("#opt-method-brute").addEventListener("click", () => setMethod(false));
+  $("#opt-method-gradient").addEventListener("click", () => setMethod(true));
   $("#opt-tab-setup").addEventListener("click", () => setOptimisationTab("setup"));
   $("#opt-tab-results").addEventListener("click", () => setOptimisationTab("results"));
   $("#opt-run").addEventListener("click", runSearch);
-  refreshSummary();
+  setMethod(false);
 }
 
 // new strategy, reset the ranges
