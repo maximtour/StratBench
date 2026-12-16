@@ -1,4 +1,5 @@
-// heatmap and ranked list of a search
+// walk forward table, heatmap and ranked list of a search
+import { shortTime } from "./candles";
 import { annualise, scaleName } from "./scale";
 import { getParams, setParamValues } from "./strategy";
 
@@ -17,11 +18,20 @@ type VariantResult = {
 // one level per param
 type ResultNode = { [value: string]: ResultNode } | VariantResult;
 
-// same as models.rs
-export type SearchRun = {
-  search: { params: string[]; results: ResultNode };
-  run_dir: string;
+type Search = { params: string[]; results: ResultNode };
+
+// same as walk_forward.rs
+type WalkWindow = {
+  fit: [string, string];  // first and last time
+  test: [string, string];
+  best: Record<string, unknown>; // params of the best variant
+  fit_result: VariantResult;
+  test_result: VariantResult;
+  search: Search;
 };
+
+// same as models.rs
+export type SearchRun = { windows: WalkWindow[]; run_dir: string };
 
 type Value = number | boolean;
 type Variant = { values: Value[]; result: VariantResult }; // same order as the names
@@ -604,11 +614,55 @@ function fillMetricSelects() {
   }
 }
 
+// ---------- walk forward ----------
+
+function walkRow(w: WalkWindow, number: number, metric: Metric): HTMLElement {
+  const row = document.createElement("tr");
+  row.tabIndex = 0;
+
+  const value = (result: VariantResult) => formatMetric(metric, { values: [], result });
+  const texts = [
+    String(number),
+    w.search.params.map((name) => `${name} ${w.best[name]}`).join(", "),
+    value(w.fit_result),
+    value(w.test_result),
+    w.fit.map(shortTime).join(" to "),
+    w.test.map(shortTime).join(" to "),
+  ];
+  for (const text of texts) {
+    const td = document.createElement("td");
+    td.textContent = text;
+    row.append(td);
+  }
+  return row;
+}
+
 // ---------- public api ----------
+
+// list every window, start on the newest one
+export function showWalkForward(run: SearchRun, params: Record<string, unknown>, target: string) {
+  const metric = METRICS.find((m) => m.key === target)!;
+  $("#walk-fit").title = `${metric.label} on the window it was fitted on`;
+  $("#walk-test").title = `${metric.label} on the next window`;
+
+  const rows = run.windows.map((w, i) => walkRow(w, i + 1, metric));
+  const show = (i: number) => {
+    rows.forEach((row, k) => row.classList.toggle("active", k === i));
+    showSearchResults(run.windows[i].search, params, target);
+  };
+  rows.forEach((row, i) => {
+    row.addEventListener("click", () => show(i));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") show(i);
+    });
+  });
+  $("#walk-body").replaceChildren(...rows);
+  show(rows.length - 1);
+}
 
 // show a search, returns the variant count
 export function showSearchResults(
-  run: SearchRun,
+  search: Search,
   params: Record<string, unknown>,
   target?: string, // metric to start on
 ): number {
@@ -617,11 +671,11 @@ export function showSearchResults(
     $<HTMLSelectElement>("#heat-metric").value = target;
     $<HTMLSelectElement>("#rank-metric").value = target;
   }
-  names = run.search.params;
+  names = search.params;
   baseParams = params;
   selected = null;
   variants = [];
-  collect(run.search.results, [], variants);
+  collect(search.results, [], variants);
   byKey = new Map(variants.map((v) => [keyOf(v.values), v]));
 
   // sort the values, the keys are text

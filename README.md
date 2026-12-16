@@ -30,7 +30,7 @@ Get the Windows zip from the [latest release](https://github.com/maximtour/Strat
 | **Trading costs** | Set commission and slippage per strategy. |
 | **Trades** | See every order on the chart of a simulated path. |
 | **Results** | Equity spread, final returns, max drawdowns and trade stats across all paths. |
-| **Optimisation** | Test every combination of parameter values, or search faster with gradient descent, then compare them on a heatmap and ranked list. |
+| **Walk forward optimisation** | Find the best parameters on one window of your data, test them on the next, then slide forward. Test every combination or search faster with gradient descent, then compare them on a heatmap and ranked list. |
 | **Parallel runs** | Strategies and searches run across multiple processes. |
 
 ## Screens
@@ -132,7 +132,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
 2. **Simulations:** pick a sampling technique and press **Generate**.
 3. **Strategy:** drop a strategy `.zip`.
 4. **Run strategy:** see how it did in the Trades and Results tabs.
-5. **Optimisation:** tick the parameters to search, set their ranges and press **Run optimisation**.
+5. **Optimisation:** tick the parameters to search, set their ranges, pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
 
 | CSV type | Columns |
 |---|---|

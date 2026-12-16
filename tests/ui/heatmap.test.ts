@@ -18,7 +18,7 @@ const result = (equity: number | null, extra: Result = {}) => ({
   p95_drawdown: 0.2, median_trades: 3, loss_rate: 0.5, ruin_rate: 0.25, ...extra,
 });
 const search = (params: string[], results: object) =>
-  ({ search: { params, results }, run_dir: "" }) as unknown as SearchRun;
+  ({ params, results }) as Parameters<typeof heatmap.showSearchResults>[0];
 
 // a is 2 and 10, b is 0.5, 1.0 and 1.5, best is a 10 and b 1.5
 const grid = () => search(["a", "b"], {
@@ -88,6 +88,48 @@ describe("reading the results", () => {
     heatmap.clearSearchResults();
     expect($("#opt-layout").hidden).toBe(true);
     expect($("#opt-empty").hidden).toBe(false);
+  });
+});
+
+describe("walk forward", () => {
+  // 2 windows, the best a is 10 and then 2
+  const walk = () => ({
+    windows: [["10", 5, 3], ["2", 4, 1]].map(([a, fit, test], i) => ({
+      fit: [`2024-0${i + 1}-01`, `2024-0${i + 1}-28`],
+      test: [`2024-0${i + 2}-01`, `2024-0${i + 2}-28`],
+      best: { a: Number(a), d: 5 },
+      fit_result: result(fit as number),
+      test_result: result(test as number, i === 1 ? { median_sharpe: null } : {}),
+      search: search(["a"], { [a]: result(fit as number), "7": result(0) }),
+    })),
+    run_dir: "",
+  }) as unknown as SearchRun;
+  const rows = () => [...document.querySelectorAll<HTMLElement>("#walk-body tr")];
+  const row = (i: number) => [...rows()[i].children].map((td) => td.textContent);
+
+  it("shows how the best params did on the next window", () => {
+    heatmap.showWalkForward(walk(), {}, "median_equity");
+    expect(row(0)).toEqual(["1", "a 10", "5", "3", "2024-01-01 to 2024-01-28", "2024-02-01 to 2024-02-28"]);
+    expect(row(1)).toEqual(["2", "a 2", "4", "1", "2024-02-01 to 2024-02-28", "2024-03-01 to 2024-03-28"]);
+    expect($("#walk-test").title).toContain("Median final equity");
+  });
+
+  it("shows a dash for a missing value", () => {
+    heatmap.showWalkForward(walk(), {}, "median_sharpe");
+    expect(row(1)[3]).toBe("–");
+  });
+
+  it("starts on the newest window and opens the others", () => {
+    heatmap.showWalkForward(walk(), {}, "median_equity");
+    expect(ranking()).toEqual(["2", "7"]);
+    expect(rows()[1].classList.contains("active")).toBe(true);
+
+    rows()[0].click();
+    expect(ranking()).toEqual(["10", "7"]);
+    expect(rows().map((r) => r.classList.contains("active"))).toEqual([true, false]);
+
+    press(rows()[1], "Enter");
+    expect(ranking()).toEqual(["2", "7"]);
   });
 });
 

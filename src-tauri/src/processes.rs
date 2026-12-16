@@ -33,7 +33,7 @@ pub fn check_cancel() -> Result<(), String> {
 }
 
 // delete the run folder if it was cancelled
-pub fn delete_if_cancelled(run_dir: &Path, result: Result<(), String>) -> Result<(), String> {
+pub fn delete_if_cancelled<T>(run_dir: &Path, result: Result<T, String>) -> Result<T, String> {
     if result.as_ref().is_err_and(|e| e == CANCELLED) {
         let _ = std::fs::remove_dir_all(run_dir);
     }

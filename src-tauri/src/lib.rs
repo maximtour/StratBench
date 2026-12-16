@@ -7,6 +7,7 @@ mod sampling; // picks the days of each path
 mod simulation; // makes the paths and runs strategies
 mod system; // checks the memory
 mod validation;
+mod walk_forward; // fits and tests the search on sliding windows
 
 #[cfg(test)]
 #[path = "tests/common.rs"]
@@ -26,16 +27,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init()) // file picker
         .manage(AppData::default())
         .invoke_handler(tauri::generate_handler![
-            gradient::run_gradient_optimisation,
             io::import_csv,
             io::get_series,
             io::load_strategy,
-            optimisation::run_optimisation,
             processes::cancel_run,
             simulation::run_monte_carlo,
             simulation::get_path,
             simulation::run_strategy,
             system::memory_budget,
+            walk_forward::run_optimisation,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

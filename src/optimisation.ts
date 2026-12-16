@@ -1,10 +1,10 @@
-// sets up and runs the parameter search
+// sets up and runs the walk forward search
 import { KIND_LABEL, getParamValues, getParams, type ParamState } from "./strategy";
 import { isCancelled, runWithProgress } from "./progress";
 import { getSampling } from "./sampling";
 import { barsToTime } from "./scale";
 import { pressButton } from "./tabs";
-import { clearSearchResults, showSearchResults, type SearchRun } from "./heatmap";
+import { clearSearchResults, showWalkForward, type SearchRun } from "./heatmap";
 
 // sent to rust for each param, bool is 0 or 1
 type ParamSetting = { range: { min: number; max: number; step: number } };
@@ -44,6 +44,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySel
 let host: Host;
 let ranges: Range[] = [];
 let tickerCount = { ohlc: 0, value: 0 };
+let rowCount = 0; // rows per ticker
 let running = false;
 let gradient = false; // false = brute force
 
@@ -111,6 +112,21 @@ function defaultRange(p: ParamState): Range {
 const readCount = (id: string) => Number($<HTMLInputElement>(id).value);
 const isCount = (n: number) => Number.isInteger(n) && n >= 1;
 
+// rows of one window, same as walk_forward.rs
+const windowSize = () => Math.floor((rowCount * readCount("#opt-window")) / 100 + 1e-9);
+
+// how often we fit and test, same as walk_forward.rs
+const windowCount = () => Math.max(1, Math.floor(rowCount / windowSize()) - 1);
+
+// what's wrong with the window size, "" if nothing
+function windowProblem(): string {
+  const percent = readCount("#opt-window");
+  if (!(percent > 0 && percent < 100)) return "Window size must be above 0 and below 100.";
+  if (windowSize() < 2) return "Window size is too small, 2 or more bars are needed to fit on.";
+  if (rowCount - windowSize() < 2) return "Window size is too big, 2 or more bars are needed to test on.";
+  return "";
+}
+
 // processes that get work
 const usedProcesses = (variants: number, processes: number) =>
   Math.min(processes, variants, gradient ? readCount("#opt-points") : Infinity);
@@ -121,7 +137,7 @@ function estimateRam(variants: number, paths: number, processes: number): number
   const onePath = steps * (tickerCount.ohlc * BAR_IN_MEMORY + tickerCount.value * VALUE_IN_MEMORY);
   const worker = WORKER_BASE + 2 * onePath + paths * PATH_RESULT; // the strategy has its own copy
 
-  return usedProcesses(variants, processes) * worker + variants * VARIANT_RESULT;
+  return usedProcesses(variants, processes) * worker + windowCount() * variants * VARIANT_RESULT;
 }
 
 // size of the temp files
@@ -147,6 +163,7 @@ function blockedReason(variants: number | null, paths: number, processes: number
   if (variants === null) return "Fix the highlighted ranges.";
   if (getParamValues() === null) return "Fix the highlighted values in Properties.";
   if (!ranges.some((r) => r.search)) return "Tick at least one parameter to search.";
+  if (windowProblem()) return windowProblem();
   if (gradient && gradientProblem()) return gradientProblem();
   if (!isCount(paths)) return "Number of paths must be a whole number of 1 or more.";
   if (!isCount(readCount("#opt-horizon"))) return "Path length must be a whole number of 1 or more.";
@@ -162,15 +179,20 @@ function refreshSummary() {
   const processes = readCount("#opt-processes");
   const horizon = readCount("#opt-horizon");
   const valid = variants !== null && isCount(paths) && isCount(horizon) && isCount(processes)
-    && (!gradient || gradientProblem() === "");
+    && windowProblem() === "" && (!gradient || gradientProblem() === "");
   const upTo = gradient ? "Up to " : ""; // points can stop early
 
   const time = isCount(horizon) ? barsToTime(horizon) : "";
   $("#opt-time").textContent = time ? `About ${time} of your data.` : "";
 
+  const count = windowCount();
+  $("#opt-window-note").textContent = windowProblem() ? ""
+    : `Fits on ${windowSize().toLocaleString()} bars, then tests the best variant on the next ones. `
+      + (count === 1 ? "Too big to slide forward." : `Slides forward ${count - 1} time${count === 2 ? "" : "s"}.`);
+
   $("#opt-variants").textContent = variants === null || (gradient && !valid) ? "–" : upTo + variants.toLocaleString();
 
-  const backtests = valid ? variants * paths : 0;
+  const backtests = valid ? count * (variants + 1) * paths : 0; // +1 for the test
   $("#opt-backtests").textContent = valid ? upTo + backtests.toLocaleString() : "–";
   $("#opt-backtests").classList.toggle("over", backtests > LARGE_RUN_COUNT);
 
@@ -277,7 +299,6 @@ function renderRanges() {
 
 // extra settings of the gradient search, same as models.rs
 const gradientSettings = () => ({
-  target: $<HTMLSelectElement>("#opt-target").value,
   alpha: readCount("#opt-alpha"),
   max_iterations: readCount("#opt-iterations"),
   points: readCount("#opt-points"),
@@ -288,34 +309,38 @@ async function runSearch() {
   if (!params) return;
 
   // only the ticked params
-  const settings: Record<string, ParamSetting> = {};
+  const searched: Record<string, ParamSetting> = {};
   for (const r of ranges) {
-    if (r.search) settings[r.name] = { range: { min: r.min, max: r.max, step: r.step } };
+    if (r.search) searched[r.name] = { range: { min: r.min, max: r.max, step: r.step } };
   }
 
   const paths = readCount("#opt-paths");
   const horizon = readCount("#opt-horizon");
-  const descent = gradient ? gradientSettings() : null;
+  const target = $<HTMLSelectElement>("#opt-target").value;
   running = true;
   refreshSummary();
   const started = performance.now();
 
   try {
-    const unit = descent ? "iterations" : "backtests";
-    const command = descent ? "run_gradient_optimisation" : "run_optimisation";
-    const run = await runWithProgress<SearchRun>("Running optimisation", unit, command, {
-      ...(descent && { settings: descent }),
+    const unit = gradient ? "steps" : "backtests";
+    const run = await runWithProgress<SearchRun>("Running optimisation", unit, "run_optimisation", {
       params,
-      ranges: { params: settings },
-      simCount: paths,
-      horizon,
-      sampling: getSampling(),
-      processes: readCount("#opt-processes"),
+      ranges: { params: searched },
+      settings: {
+        target,
+        gradient: gradient ? gradientSettings() : null,
+        window_percent: readCount("#opt-window"),
+        sim_count: paths,
+        horizon,
+        sampling: getSampling(),
+        processes: readCount("#opt-processes"),
+      },
     });
 
-    const count = showSearchResults(run, params, descent?.target);
+    showWalkForward(run, params, target);
+    const count = run.windows.length;
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    const summary = `${count.toLocaleString()} variants × ${paths.toLocaleString()} paths × ${horizon.toLocaleString()} bars`;
+    const summary = `${count.toLocaleString()} window${count === 1 ? "" : "s"} × ${paths.toLocaleString()} paths × ${horizon.toLocaleString()} bars`;
     host.setDetail(summary);
     host.log(`Optimisation finished in ${seconds}s: ${summary}. Saved to ${run.run_dir}`, "ok");
     setOptimisationTab("results");
@@ -357,7 +382,7 @@ export function initOptimisation(h: Host) {
   processes.value = String(cores);
   $("#opt-cores").textContent = `This computer can run ${cores} at once.`;
 
-  const inputs = ["#opt-paths", "#opt-horizon", "#opt-processes", "#opt-alpha", "#opt-iterations", "#opt-points"];
+  const inputs = ["#opt-window", "#opt-paths", "#opt-horizon", "#opt-processes", "#opt-alpha", "#opt-iterations", "#opt-points"];
   for (const id of inputs) $(id).addEventListener("input", refreshSummary);
   $("#opt-method-brute").addEventListener("click", () => setMethod(false));
   $("#opt-method-gradient").addEventListener("click", () => setMethod(true));
@@ -377,7 +402,8 @@ export function setOptimisationStrategy() {
 }
 
 // new data, reset the results
-export function setOptimisationData(ohlc: number, value: number) {
+export function setOptimisationData(ohlc: number, value: number, rows: number) {
+  rowCount = rows;
   tickerCount = { ohlc, value };
   resetResults();
   refreshSummary();

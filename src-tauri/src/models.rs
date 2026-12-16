@@ -3,6 +3,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Mutex;
 
 // ----------------------- App -----------------------
@@ -138,6 +139,14 @@ impl Series {
         match self {
             Series::Ohlc(bars) => bars.get(i).map(|b| b.time.as_str()),
             Series::Value(points) => points.get(i).map(|p| p.time.as_str()),
+        }
+    }
+
+    // only keep some rows
+    pub fn slice(&self, rows: Range<usize>) -> Series {
+        match self {
+            Series::Ohlc(bars) => Series::Ohlc(bars[rows].to_vec()),
+            Series::Value(points) => Series::Value(points[rows].to_vec()),
         }
     }
 
@@ -451,7 +460,7 @@ pub struct VariantResult {
     pub ruin_rate: f64, // share of paths that hit zero
 }
 
-// what the gradient search improves
+// what makes a variant the best
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
@@ -467,15 +476,27 @@ pub enum Target {
 // settings of the gradient search
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GradientSettings {
-    pub target: Target,
     pub alpha: f64,            // step size, 0.1 = 10% of the range
     pub max_iterations: usize, // per starting point
     pub points: usize,         // random starting points
 }
 
+// settings of the walk forward search
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchSettings {
+    pub target: Target,
+    pub gradient: Option<GradientSettings>, // none = brute force
+    pub window_percent: f64,                // share of the data per window
+    pub sim_count: usize,                   // paths per variant
+    pub horizon: usize,                     // steps per path
+    pub sampling: Sampling,
+    pub processes: usize,
+}
+
 // everything a gradient worker needs
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GradientJob {
+    pub target: Target,
     pub settings: GradientSettings,
     pub params: toml::Table,         // params we don't search
     pub names: Vec<String>,          // params we search
@@ -484,11 +505,19 @@ pub struct GradientJob {
     pub sim_count: usize,
 }
 
+// results of a search and its best variant
+#[derive(Debug)]
+pub struct SearchResults {
+    pub search: serde_json::Value, // params and results
+    pub best: toml::Table,         // params of the best variant
+    pub result: VariantResult,     // how the best variant did
+}
+
 // sent to the ui after a search
 #[derive(Debug, Serialize)]
 pub struct SearchRun {
-    pub search: serde_json::Value, // params and results
-    pub run_dir: String,           // where it was saved
+    pub windows: serde_json::Value, // fit and test of every window
+    pub run_dir: String,            // where it was saved
 }
 
 #[cfg(test)]

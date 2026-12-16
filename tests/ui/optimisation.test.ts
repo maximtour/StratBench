@@ -50,7 +50,7 @@ function setRange(i: number, min: string, max: string, step: string) {
 
 // one param from 1 to 5, ready to run
 function ready() {
-  optimisation.setOptimisationData(1, 0);
+  optimisation.setOptimisationData(1, 0, 1000);
   load(["a", "int", 10]);
   tick(0);
   setRange(0, "1", "5", "1");
@@ -87,7 +87,7 @@ describe("the starting range", () => {
 
 describe("counting the values", () => {
   beforeEach(() => {
-    optimisation.setOptimisationData(1, 0);
+    optimisation.setOptimisationData(1, 0, 1000);
     load(["a", "float", 1], ["b", "int", 5], ["c", "bool", true]);
   });
 
@@ -135,12 +135,14 @@ describe("counting the values", () => {
     setRange(1, "1", "4", "1");
     enter("#opt-paths", "10");
     expect(text("#opt-variants")).toBe("24");
-    expect(text("#opt-backtests")).toBe("240");
+    // 4 windows, each 24 variants + 1 test
+    expect(text("#opt-backtests")).toBe("1,000");
   });
 
   it("turns red past a million backtests", () => {
     tick(1);
-    setRange(1, "1", "1000", "1");
+    setRange(1, "1", "999", "1");
+    enter("#opt-window", "50"); // only one window
     enter("#opt-horizon", "1");
     enter("#opt-paths", "1000");
     expect($("#opt-backtests").classList.contains("over")).toBe(false);
@@ -154,7 +156,7 @@ describe("what's missing before a run", () => {
     expect(text("#opt-blocked")).toBe("Add a strategy .zip first.");
     load(["a", "int", 10]);
     expect(text("#opt-blocked")).toBe("Add your .csv files first.");
-    optimisation.setOptimisationData(0, 1); // only values is fine
+    optimisation.setOptimisationData(0, 1, 1000); // only values is fine
     expect(text("#opt-blocked")).toBe("Tick at least one parameter to search.");
     tick(0);
     expect(text("#opt-blocked")).toBe("");
@@ -189,6 +191,46 @@ describe("what's missing before a run", () => {
     optimisation.refreshOptimisation();
     expect(text("#opt-blocked")).toContain("Not enough RAM");
     expect($("#opt-ram").classList.contains("over")).toBe(true);
+  });
+});
+
+describe("the window size", () => {
+  beforeEach(ready); // 1000 rows
+
+  it.each([
+    ["20", "200 bars", "Slides forward 3 times."],
+    ["25", "250 bars", "Slides forward 2 times."],
+    ["33.3", "333 bars", "Slides forward 1 time."],
+    ["32.3", "323 bars", "Slides forward 1 time."], // no float errors
+    ["50", "500 bars", "Too big to slide forward."],
+    ["99.8", "998 bars", "Too big to slide forward."],
+  ])("of %s%% fits on %s", (percent, bars, slides) => {
+    enter("#opt-window", percent);
+    expect(text("#opt-window-note")).toContain(bars);
+    expect(text("#opt-window-note")).toContain(slides);
+    expect(button().disabled).toBe(false);
+  });
+
+  it.each([
+    ["", "Window size must be above 0 and below 100."],
+    ["0", "Window size must be above 0 and below 100."],
+    ["-20", "Window size must be above 0 and below 100."],
+    ["100", "Window size must be above 0 and below 100."],
+    ["0.1", "Window size is too small, 2 or more bars are needed to fit on."],
+    ["99.9", "Window size is too big, 2 or more bars are needed to test on."],
+  ])("can't be %j", (percent, message) => {
+    enter("#opt-window", percent);
+    expect(text("#opt-blocked")).toBe(message);
+    expect(text("#opt-window-note")).toBe("");
+    expect(text("#opt-backtests")).toBe("–");
+    expect(button().disabled).toBe(true);
+  });
+
+  it("is checked again when the data changes", () => {
+    optimisation.setOptimisationData(1, 0, 9);
+    expect(text("#opt-blocked")).toContain("too small"); // 20% of 9 is 1 bar
+    optimisation.setOptimisationData(1, 0, 10);
+    expect(text("#opt-blocked")).toBe("");
   });
 });
 
@@ -239,16 +281,19 @@ describe("gradient descent", () => {
 });
 
 describe("running", () => {
+  const result = {
+    median_equity: 1, p5_equity: 1, median_sharpe: 1, median_drawdown: 0, p95_drawdown: 0,
+    median_trades: 1, loss_rate: 0, ruin_rate: 0,
+  };
   const found = {
-    search: {
-      params: ["a"],
-      results: {
-        "1": {
-          median_equity: 1, p5_equity: 1, median_sharpe: 1, median_drawdown: 0, p95_drawdown: 0,
-          median_trades: 1, loss_rate: 0, ruin_rate: 0,
-        },
-      },
-    },
+    windows: [{
+      fit: ["2024-01-01", "2024-06-30"],
+      test: ["2024-07-01", "2024-12-31"],
+      best: { a: 1 },
+      fit_result: result,
+      test_result: result,
+      search: { params: ["a"], results: { "1": result } },
+    }],
     run_dir: "runs/7",
   };
 
@@ -265,10 +310,15 @@ describe("running", () => {
     expect(runWithProgress).toHaveBeenCalledWith("Running optimisation", "backtests", "run_optimisation", {
       params: { a: 10 },
       ranges: { params: { a: { range: { min: 1, max: 5, step: 1 } } } },
-      simCount: 50,
-      horizon: 20,
-      sampling: { kind: "PolitisWhite" },
-      processes: 4,
+      settings: {
+        target: "median_sharpe",
+        gradient: null,
+        window_percent: 20,
+        sim_count: 50,
+        horizon: 20,
+        sampling: { kind: "PolitisWhite" },
+        processes: 4,
+      },
     });
   });
 
@@ -291,8 +341,9 @@ describe("running", () => {
     button().click();
     await settle();
     const [, unit, command, args] = runWithProgress.mock.lastCall!;
-    expect([unit, command]).toEqual(["iterations", "run_gradient_optimisation"]);
-    expect(args.settings).toEqual({ target: "loss_rate", alpha: 0.2, max_iterations: 20, points: 32 });
+    expect([unit, command]).toEqual(["steps", "run_optimisation"]);
+    expect(args.settings.target).toBe("loss_rate");
+    expect(args.settings.gradient).toEqual({ alpha: 0.2, max_iterations: 20, points: 32 });
     expect($<HTMLSelectElement>("#heat-metric").value).toBe("loss_rate");
   });
 
@@ -303,7 +354,7 @@ describe("running", () => {
     await settle();
     expect($("#opt-results").hidden).toBe(false);
     expect($("#opt-setup").hidden).toBe(true);
-    expect(setDetail).toHaveBeenLastCalledWith("1 variants × 50 paths × 20 bars");
+    expect(setDetail).toHaveBeenLastCalledWith("1 window × 50 paths × 20 bars");
     expect(log.mock.lastCall![0]).toContain("Saved to runs/7");
     expect(button().disabled).toBe(false);
   });
@@ -324,14 +375,14 @@ describe("running", () => {
     runWithProgress.mockResolvedValue(found);
     button().click();
     await settle();
-    optimisation.setOptimisationData(2, 0);
+    optimisation.setOptimisationData(2, 0, 1000);
     expect($("#opt-layout").hidden).toBe(true);
     expect($("#opt-setup").hidden).toBe(false);
     expect(setDetail).toHaveBeenLastCalledWith("");
   });
 });
 
-it("every gradient target is also a metric of the heatmap", () => {
+it("every target is also a metric of the heatmap", () => {
   const values = (id: string) => [...$<HTMLSelectElement>(id).options].map((o) => o.value);
   expect(values("#heat-metric")).toEqual(expect.arrayContaining(values("#opt-target")));
   expect(texts("#opt-target option").length).toBeGreaterThan(0);

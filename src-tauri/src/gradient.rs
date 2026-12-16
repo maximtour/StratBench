@@ -1,69 +1,61 @@
 // gradient descent from random points
 use pyo3::prelude::*;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
+use std::path::Path;
 
-use crate::io::{create_run_dir, load_msgpack, save_msgpack};
+use crate::io::{load_msgpack, save_msgpack};
 use crate::models::{
-    AppData, GradientJob, GradientSettings, Manifest, Sampling, SearchRun, Series, Strategy,
+    GradientJob, GradientSettings, Manifest, SearchResults, SearchSettings, Series,
     StrategyParameters, Target, VariantResult,
 };
-use crate::optimisation::{TempDir, run_variant, save_paths, save_search, setting_values};
-use crate::processes::{
-    delete_if_cancelled, load_strategy_files, reset_cancel, start_workers, wait_for_workers,
-};
-use crate::sampling::check_sampling;
-use crate::simulation::{progress_reporter, strategy_with_params};
+use crate::optimisation::{TempDir, collect_search, run_variant, save_paths, setting_values};
+use crate::processes::{load_strategy_files, start_workers, wait_for_workers};
 
 // error of a ruined variant
 const WORST_ERROR: f64 = 1e100;
 
 // descend from every start over the same paths
-// returns the run folder
 pub fn run_gradient_search(
-    strategy: &Strategy,
+    run_dir: &Path,                   // has the strategy files
+    defaults: &toml::Table,           // params we don't search
     series: &HashMap<String, Series>, // imported data
     param_list: &StrategyParameters,  // one setting per param
-    settings: &GradientSettings,
-    sim_count: usize,
-    horizon: usize, // steps per path
-    sampling: &Sampling,
-    processes: usize,
+    settings: &SearchSettings,
+    gradient: &GradientSettings,
     on_progress: &mut dyn FnMut(usize, usize),
-) -> Result<PathBuf, String> {
+) -> Result<SearchResults, String> {
     // pick the starting points
-    let job = create_job(&strategy.manifest.params, param_list, settings, sim_count)?;
-
-    // create the run folder
-    let run_dir = create_run_dir()?;
-
-    // save the strategy
-    std::fs::write(run_dir.join("strategy.py"), &strategy.code).map_err(|e| e.to_string())?;
-
-    // save the manifest
-    let manifest = toml::to_string(&strategy.manifest).map_err(|e| e.to_string())?;
-    std::fs::write(run_dir.join("manifest.toml"), manifest).map_err(|e| e.to_string())?;
+    let job = create_job(
+        defaults,
+        param_list,
+        settings.target,
+        gradient,
+        settings.sim_count,
+    )?;
 
     // create the temp folder, deletes itself
     let temp = TempDir(run_dir.join("temp"));
-    std::fs::create_dir(&temp.0).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&temp.0).map_err(|e| e.to_string())?;
 
     // save the paths
-    let saved = save_paths(&temp.0, series, sim_count, horizon, sampling);
-    delete_if_cancelled(&run_dir, saved)?;
+    save_paths(
+        &temp.0,
+        series,
+        settings.sim_count,
+        settings.horizon,
+        &settings.sampling,
+    )?;
 
     // deal the starts out to the processes
-    let process_count = processes.min(job.starts.len());
+    let process_count = settings.processes.min(job.starts.len());
     save_msgpack(&temp.0.join("job.msgpack"), &(&job, process_count))?;
 
     // start the processes
     let children = start_workers(&temp.0, process_count, "--gradient-worker")?;
 
     // wait for them to finish
-    let total = job.starts.len() * settings.max_iterations;
-    let finished = wait_for_workers(&temp.0, children, total, on_progress);
-    delete_if_cancelled(&run_dir, finished)?;
+    let total = job.starts.len() * gradient.max_iterations;
+    wait_for_workers(&temp.0, children, total, on_progress)?;
 
     // put the tested variants back together
     let mut variants: Vec<toml::Table> = Vec::new();
@@ -73,16 +65,20 @@ pub fn run_gradient_search(
         variants.extend(tested);
     }
 
-    // save the results
-    save_search(&run_dir, &temp.0, process_count, &variants, &job.names)?;
-
-    Ok(run_dir)
+    collect_search(
+        &temp.0,
+        process_count,
+        &variants,
+        &job.names,
+        settings.target,
+    )
 }
 
 // list the values of every param and pick the starts
 fn create_job(
     defaults: &toml::Table, // manifest params
     param_list: &StrategyParameters,
+    target: Target,
     settings: &GradientSettings,
     sim_count: usize,
 ) -> Result<GradientJob, String> {
@@ -103,6 +99,7 @@ fn create_job(
     }
 
     Ok(GradientJob {
+        target,
         starts: pick_starts(&axes, settings.points)?,
         settings: settings.clone(),
         params,
@@ -214,7 +211,6 @@ fn take_step(
     slopes: &[f64],
     alpha: f64, // 0.1 = 10% of the range
 ) -> Option<Vec<usize>> {
-    
     // find the steepest param
     let mut steepest = 0;
     for axis in 1..slopes.len() {
@@ -244,7 +240,7 @@ fn take_step(
 }
 
 // error of a variant, lower = better
-fn target_error(result: &VariantResult, target: Target) -> f64 {
+pub(crate) fn target_error(result: &VariantResult, target: Target) -> f64 {
     let error = match target {
         Target::MedianSharpe => result.median_sharpe.map_or(WORST_ERROR, |s| -s),
         Target::MedianEquity => -result.median_equity,
@@ -326,7 +322,7 @@ fn run_gradient_worker(
                 manifest,
                 &mut || {},
             )?;
-            let error = target_error(&result, job.settings.target);
+            let error = target_error(&result, job.target);
 
             errors.insert(point.to_vec(), error);
             tested.push(params);
@@ -360,53 +356,6 @@ fn run_gradient_worker(
         &temp_dir.join(format!("results_{process}.msgpack")),
         &results,
     )
-}
-
-// same as run_optimisation but with gradient descent
-#[tauri::command]
-pub async fn run_gradient_optimisation(
-    app: AppHandle,
-    params: toml::Table,        // params we don't search
-    ranges: StrategyParameters, // params we search
-    settings: GradientSettings,
-    sim_count: usize,
-    horizon: usize,
-    sampling: Sampling,
-    processes: usize,
-    state: State<'_, AppData>,
-) -> Result<SearchRun, String> {
-    reset_cancel();
-    check_sampling(&sampling)?;
-
-    // copy what we need from the state
-    let strategy = strategy_with_params(&state, &params)?;
-    let series = state.series.lock().unwrap().clone();
-
-    // use another thread so the ui doesn't freeze
-    tauri::async_runtime::spawn_blocking(move || {
-        let run_dir = run_gradient_search(
-            &strategy,
-            &series,
-            &ranges,
-            &settings,
-            sim_count,
-            horizon,
-            &sampling,
-            processes,
-            &mut progress_reporter(app),
-        )?;
-
-        // read the results back
-        let text = std::fs::read(run_dir.join("search.json")).map_err(|e| e.to_string())?;
-        let search = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
-
-        Ok(SearchRun {
-            search,
-            run_dir: run_dir.display().to_string(),
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -6,71 +6,64 @@ use pyo3::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
 
-use crate::io::{create_run_dir, load_msgpack, save_msgpack};
+use crate::gradient::target_error;
+use crate::io::{load_msgpack, save_msgpack};
 use crate::models::{
-    Account, AppData, Context, Manifest, PathResult, Sampling, SearchRun, Series, SimSeries,
-    Strategy, StrategyParameters, VariantResult,
+    Account, Context, Manifest, PathResult, Sampling, SearchResults, SearchSettings, Series,
+    SimSeries, StrategyParameters, Target, VariantResult,
 };
-use crate::processes::{
-    check_cancel, delete_if_cancelled, load_strategy_files, reset_cancel, start_workers,
-    wait_for_workers,
-};
-use crate::sampling::check_sampling;
-use crate::simulation::{
-    execute, fill_orders, generate_n_sims, progress_reporter, strategy_with_params, value_account,
-};
+use crate::processes::{check_cancel, load_strategy_files, start_workers, wait_for_workers};
+use crate::simulation::{execute, fill_orders, generate_n_sims, value_account};
 
 // run every variant over the same paths
-// returns the run folder
 pub fn run_search(
-    strategy: &Strategy,
+    run_dir: &Path,                   // has the strategy files
+    defaults: &toml::Table,           // params we don't search
     series: &HashMap<String, Series>, // imported data
     param_list: &StrategyParameters,  // one setting per param
-    sim_count: usize,
-    horizon: usize, // steps per path
-    sampling: &Sampling,
-    processes: usize,
+    settings: &SearchSettings,
     on_progress: &mut dyn FnMut(usize, usize),
-) -> Result<PathBuf, String> {
+) -> Result<SearchResults, String> {
     // create the strategy variants
-    let (variants, searched) = create_variants(&strategy.manifest.params, param_list);
-
-    // create the run folder
-    let run_dir = create_run_dir()?;
-
-    // save the strategy
-    std::fs::write(run_dir.join("strategy.py"), &strategy.code).map_err(|e| e.to_string())?;
-
-    // save the manifest
-    let manifest = toml::to_string(&strategy.manifest).map_err(|e| e.to_string())?;
-    std::fs::write(run_dir.join("manifest.toml"), manifest).map_err(|e| e.to_string())?;
+    let (variants, searched) = create_variants(defaults, param_list);
 
     // create the temp folder, deletes itself
     let temp = TempDir(run_dir.join("temp"));
-    std::fs::create_dir(&temp.0).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&temp.0).map_err(|e| e.to_string())?;
 
     // save the variants and paths
     save_variants(&temp.0, &variants)?;
-    let saved = save_paths(&temp.0, series, sim_count, horizon, sampling);
-    delete_if_cancelled(&run_dir, saved)?;
+    save_paths(
+        &temp.0,
+        series,
+        settings.sim_count,
+        settings.horizon,
+        &settings.sampling,
+    )?;
 
     // split the variants into chunks
-    let process_count = save_chunks(&temp.0, variants.len(), sim_count, processes)?;
+    let process_count = save_chunks(
+        &temp.0,
+        variants.len(),
+        settings.sim_count,
+        settings.processes,
+    )?;
 
     // start the processes
     let children = start_workers(&temp.0, process_count, "--search-worker")?;
 
     // wait for them to finish
-    let total = variants.len() * sim_count;
-    let finished = wait_for_workers(&temp.0, children, total, on_progress);
-    delete_if_cancelled(&run_dir, finished)?;
+    let total = variants.len() * settings.sim_count;
+    wait_for_workers(&temp.0, children, total, on_progress)?;
 
-    // save the results
-    save_search(&run_dir, &temp.0, process_count, &variants, &searched)?;
-
-    Ok(run_dir)
+    collect_search(
+        &temp.0,
+        process_count,
+        &variants,
+        &searched,
+        settings.target,
+    )
 }
 
 // folder that deletes itself
@@ -219,13 +212,13 @@ fn range_values(range: &toml::Value) -> Vec<f64> {
 }
 
 // merge the results, one level per param
-pub(crate) fn save_search(
-    run_dir: &Path,  // run folder
+pub(crate) fn collect_search(
     temp_dir: &Path, // temp folder
     process_count: usize,
     variants: &[toml::Table],
     searched: &[String], // params we searched
-) -> Result<(), String> {
+    target: Target,      // picks the best variant
+) -> Result<SearchResults, String> {
     // put the chunks back together
     let mut variant_results: Vec<VariantResult> = Vec::with_capacity(variants.len());
     for process in 0..process_count {
@@ -250,9 +243,20 @@ pub(crate) fn save_search(
         *spot = serde_json::json!(result);
     }
 
-    // save the results
-    let output = serde_json::json!({ "params": searched, "results": results });
-    std::fs::write(run_dir.join("search.json"), output.to_string()).map_err(|e| e.to_string())
+    // find the best variant
+    let mut best = 0;
+    for v in 1..variants.len() {
+        if target_error(&variant_results[v], target) < target_error(&variant_results[best], target)
+        {
+            best = v;
+        }
+    }
+
+    Ok(SearchResults {
+        search: serde_json::json!({ "params": searched, "results": results }),
+        best: variants[best].clone(),
+        result: variant_results.swap_remove(best),
+    })
 }
 
 // entry point of a search worker
@@ -526,51 +530,6 @@ fn quantile(sorted: &[f64], q: f64) -> f64 {
     let high = (low + 1).min(sorted.len() - 1);
 
     sorted[low] + (sorted[high] - sorted[low]) * (position - low as f64)
-}
-
-// called by the optimisation tab
-#[tauri::command]
-pub async fn run_optimisation(
-    app: AppHandle,
-    params: toml::Table,        // params we don't search
-    ranges: StrategyParameters, // params we search
-    sim_count: usize,
-    horizon: usize,
-    sampling: Sampling,
-    processes: usize,
-    state: State<'_, AppData>,
-) -> Result<SearchRun, String> {
-    reset_cancel();
-    check_sampling(&sampling)?;
-
-    // copy what we need from the state
-    let strategy = strategy_with_params(&state, &params)?;
-    let series = state.series.lock().unwrap().clone();
-
-    // use another thread so the ui doesn't freeze
-    tauri::async_runtime::spawn_blocking(move || {
-        let run_dir = run_search(
-            &strategy,
-            &series,
-            &ranges,
-            sim_count,
-            horizon,
-            &sampling,
-            processes,
-            &mut progress_reporter(app),
-        )?;
-
-        // read the results back
-        let text = std::fs::read(run_dir.join("search.json")).map_err(|e| e.to_string())?;
-        let search = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
-
-        Ok(SearchRun {
-            search,
-            run_dir: run_dir.display().to_string(),
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -45,7 +45,7 @@ fn a_cancelled_run_deletes_its_folder() {
     let dir = TestDir::new();
     dir.write("temp/path_0.msgpack", "x");
 
-    let result = delete_if_cancelled(&dir.0, Err(CANCELLED.to_string()));
+    let result = delete_if_cancelled(&dir.0, Err::<(), _>(CANCELLED.to_string()));
 
     assert_eq!(result, Err(CANCELLED.to_string()));
     assert!(!dir.0.exists());
@@ -56,7 +56,7 @@ fn finished_and_failed_runs_keep_their_folder() {
     let dir = TestDir::new();
 
     assert_eq!(delete_if_cancelled(&dir.0, Ok(())), Ok(()));
-    assert_eq!(delete_if_cancelled(&dir.0, Err("boom".into())), Err("boom".into()));
+    assert_eq!(delete_if_cancelled(&dir.0, Err::<(), _>("boom".into())), Err("boom".into()));
     assert!(dir.0.exists());
 }
 
@@ -64,7 +64,7 @@ fn finished_and_failed_runs_keep_their_folder() {
 fn cancelling_without_a_folder_is_fine() {
     let dir = TestDir::new();
     let missing = dir.0.join("missing");
-    assert!(delete_if_cancelled(&missing, Err(CANCELLED.to_string())).is_err());
+    assert!(delete_if_cancelled(&missing, Err::<(), _>(CANCELLED.to_string())).is_err());
 }
 
 // ---------- waiting for workers ----------

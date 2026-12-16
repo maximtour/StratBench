@@ -209,6 +209,18 @@ describe("drawing", () => {
     expect(ctx.strokeRect).toHaveBeenCalledOnce();
   });
 
+  it("centres the wick on the body at any zoom", () => {
+    for (let n = 10; n <= 150; n++) {
+      ctx.fillRect.mockClear();
+      ctx.moveTo.mockClear();
+      chart.setBars(bars(n));
+      const wicks = ctx.moveTo.mock.calls.map(([x]) => x);
+      for (const [left, , width] of ctx.fillRect.mock.calls) {
+        expect(wicks).toContain(left + width / 2);
+      }
+    }
+  });
+
   it("merges the bars when they don't fit", () => {
     chart.setBars(bars(1500)); // 600 px has room for 150
     ctx.fillRect.mockClear();

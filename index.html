@@ -12,6 +12,7 @@
     <div class="shell">
       <!-- ── left: workspace ─────────────────────────────────────── -->
       <aside class="panel left" aria-label="Workspace">
+        <div class="splitter split-x edge-right" data-split="left" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
         <div class="panel-title">Workspace</div>
 
         <div class="tree">
@@ -125,7 +126,7 @@
           </div>
           <div id="opt-tabs" class="mode-toggle" role="group" aria-label="Optimisation" hidden>
             <button id="opt-tab-setup" class="mode-btn active" aria-pressed="true">Setup</button>
-            <button id="opt-tab-results" class="mode-btn" aria-pressed="false">Heatmap</button>
+            <button id="opt-tab-results" class="mode-btn" aria-pressed="false">Results</button>
           </div>
           <span id="chart-hint" class="chart-hint" hidden>Scroll to zoom, drag to pan, double-click to fit</span>
           <span id="view-detail" class="title-detail"></span>
@@ -211,6 +212,7 @@
             </div>
 
             <aside class="orders">
+        <div class="splitter split-x edge-left" data-split="orders" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
               <div class="orders-head">
                 <span>Order history</span>
                 <span id="orders-count" class="title-detail"></span>
@@ -291,18 +293,6 @@
               <!-- only for gradient descent -->
               <div id="opt-gradient" class="opt-settings" hidden>
                 <label class="field">
-                  <span class="field-label">Target</span>
-                  <select id="opt-target" class="input">
-                    <option value="median_sharpe">Highest median Sharpe</option>
-                    <option value="median_equity">Highest median final equity</option>
-                    <option value="p5_equity">Highest 5th percentile final equity</option>
-                    <option value="median_drawdown">Lowest median max drawdown</option>
-                    <option value="p95_drawdown">Lowest 95th percentile max drawdown</option>
-                    <option value="loss_rate">Fewest paths that lost money</option>
-                    <option value="ruin_rate">Fewest paths ruined</option>
-                  </select>
-                </label>
-                <label class="field">
                   <span class="field-label">Alpha (step size)</span>
                   <input id="opt-alpha" class="input" type="number" min="0" max="1" step="any" value="0.1" />
                   <span class="opt-note">Share of the range moved per step, 0.1 is 10%. Halves when a step doesn't help.</span>
@@ -321,9 +311,27 @@
 
               <div class="opt-settings">
                 <label class="field">
+                  <span class="field-label">Target</span>
+                  <select id="opt-target" class="input">
+                    <option value="median_sharpe">Highest median Sharpe</option>
+                    <option value="median_equity">Highest median final equity</option>
+                    <option value="p5_equity">Highest 5th percentile final equity</option>
+                    <option value="median_drawdown">Lowest median max drawdown</option>
+                    <option value="p95_drawdown">Lowest 95th percentile max drawdown</option>
+                    <option value="loss_rate">Fewest paths that lost money</option>
+                    <option value="ruin_rate">Fewest paths ruined</option>
+                  </select>
+                  <span class="opt-note">Picks the best variant of each window.</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">Window size (% of data)</span>
+                  <input id="opt-window" class="input" type="number" min="0" max="100" step="any" value="20" />
+                  <span id="opt-window-note" class="opt-note"></span>
+                </label>
+                <label class="field">
                   <span class="field-label">Simulated paths per variant</span>
                   <input id="opt-paths" class="input" type="number" min="1" step="1" value="200" />
-                  <span class="opt-note">New paths are generated for each search, sampled as set under Simulations.</span>
+                  <span class="opt-note">New paths are generated for each window, sampled as set under Simulations.</span>
                 </label>
                 <label class="field">
                   <span class="field-label">Path length (bars)</span>
@@ -338,7 +346,7 @@
               </div>
 
               <dl class="facts opt-facts">
-                <dt>Strategy variants</dt><dd id="opt-variants">–</dd>
+                <dt>Variants per window</dt><dd id="opt-variants">–</dd>
                 <dt>Total backtests</dt><dd id="opt-backtests">–</dd>
                 <dt title="Not counting libraries the strategy imports (numpy, models, ...), which every process loads">Estimated RAM</dt><dd id="opt-ram">–</dd>
                 <dt title="Simulated paths are kept on disk while the search runs, then deleted">Temporary disk space</dt><dd id="opt-disk">–</dd>
@@ -356,44 +364,57 @@
             <p id="opt-empty" class="chart-empty">Run an optimisation from the Setup tab to see its results.</p>
 
             <div id="opt-layout" class="opt-layout" hidden>
-              <div id="heat-panel" class="heat-panel">
-                <div class="opt-controls">
-                  <label class="opt-control">Across <select id="heat-x" class="input"></select></label>
-                  <label class="opt-control">Up <select id="heat-y" class="input"></select></label>
-                  <label class="opt-control">Colour by <select id="heat-metric" class="input"></select></label>
-                </div>
-                <div id="heat-slice" class="opt-controls" title="The heatmap shows the variants with these values" hidden></div>
-
-                <div class="heat-plot">
-                  <span id="heat-y-name" class="heat-y-name"></span>
-                  <div id="heat-grid" class="heat-grid"></div>
-                  <span id="heat-x-name" class="heat-x-name"></span>
-                </div>
-
-                <div id="heat-legend" class="heat-legend">
-                  <span id="heat-worst"></span>
-                  <span id="heat-ramp" class="heat-ramp"></span>
-                  <span id="heat-best"></span>
-                  <span class="chart-hint heat-hint">Scroll to zoom, drag to pan, double-click to fit</span>
-                </div>
+              <!-- fit and test of every window -->
+              <div class="walk">
+                <table class="orders-table">
+                  <thead>
+                    <tr><th>Window</th><th>Best parameters</th><th id="walk-fit">Fit</th><th id="walk-test">Test</th><th>Fitted on</th><th>Tested on</th></tr>
+                  </thead>
+                  <tbody id="walk-body"></tbody>
+                </table>
               </div>
 
-              <aside class="rank">
-                <div class="orders-head">
-                  <span>Ranking</span>
-                  <span id="rank-note" class="title-detail"></span>
+              <div class="opt-detail">
+                <div id="heat-panel" class="heat-panel">
+                  <div class="opt-controls">
+                    <label class="opt-control">Across <select id="heat-x" class="input"></select></label>
+                    <label class="opt-control">Up <select id="heat-y" class="input"></select></label>
+                    <label class="opt-control">Colour by <select id="heat-metric" class="input"></select></label>
+                  </div>
+                  <div id="heat-slice" class="opt-controls" title="The heatmap shows the variants with these values" hidden></div>
+
+                  <div class="heat-plot">
+                    <span id="heat-y-name" class="heat-y-name"></span>
+                    <div id="heat-grid" class="heat-grid"></div>
+                    <span id="heat-x-name" class="heat-x-name"></span>
+                  </div>
+
+                  <div id="heat-legend" class="heat-legend">
+                    <span id="heat-worst"></span>
+                    <span id="heat-ramp" class="heat-ramp"></span>
+                    <span id="heat-best"></span>
+                    <span class="chart-hint heat-hint">Scroll to zoom, drag to pan, double-click to fit</span>
+                  </div>
                 </div>
-                <div class="rank-controls">
-                  <label class="opt-control">Rank by <select id="rank-metric" class="input"></select></label>
-                  <p id="opt-applied" class="opt-note"></p>
-                </div>
-                <div class="orders-scroll rank-scroll">
-                  <table class="orders-table rank-table">
-                    <thead id="rank-head"></thead>
-                    <tbody id="rank-body"></tbody>
-                  </table>
-                </div>
-              </aside>
+
+                <aside class="rank">
+        <div class="splitter split-x edge-left" data-split="rank" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
+                  <div class="orders-head">
+                    <span>Ranking</span>
+                    <span id="rank-note" class="title-detail"></span>
+                  </div>
+                  <div class="rank-controls">
+                    <label class="opt-control">Rank by <select id="rank-metric" class="input"></select></label>
+                    <p id="opt-applied" class="opt-note"></p>
+                  </div>
+                  <div class="orders-scroll rank-scroll">
+                    <table class="orders-table rank-table">
+                      <thead id="rank-head"></thead>
+                      <tbody id="rank-body"></tbody>
+                    </table>
+                  </div>
+                </aside>
+              </div>
             </div>
           </div>
         </div>
@@ -401,6 +422,7 @@
 
       <!-- ── bottom centre: console ──────────────────────────────── -->
       <section class="panel console" aria-label="Console">
+        <div class="splitter split-y edge-top" data-split="console" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
         <div class="panel-title">
           <span>Console</span>
           <button id="console-clear" class="link-btn">Clear console</button>
@@ -410,6 +432,7 @@
 
       <!-- ── right: properties ───────────────────────────────────── -->
       <aside class="panel right" aria-label="Properties">
+        <div class="splitter split-x edge-left" data-split="right" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
         <div class="panel-title">Properties</div>
 
         <p id="props-empty" class="props-empty">Add a strategy .zip to see its settings.</p>

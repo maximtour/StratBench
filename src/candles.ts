@@ -225,7 +225,7 @@ export class CandleChart {
 
     // candles
     const slot = (bucket / this.count) * plotW;
-    const bodyW = Math.max(1, Math.floor(slot * 0.7));
+    const bodyW = Math.floor(slot * 0.7) | 1; // odd so the wick is centred
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, plotW, h);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::processes::cancel_run;
+use crate::processes::{cancel_run, reset_cancel};
 use crate::tests_common::{
     TestDir, assert_close, lock_cancel, lock_python, ohlc, sim, sim_ohlc, worker_args,
     write_strategy,
@@ -311,8 +311,9 @@ fn saving_paths_stops_when_cancelled() {
     assert!(!dir.0.join("path_0.msgpack").exists());
 }
 
-// save and read search.json, variants split over 2 workers
-fn search_json(variants: &[toml::Table], searched: &[&str]) -> serde_json::Value {
+// collect a search, variants split over 2 workers
+// the last variant ends with the most money
+fn collect(variants: &[toml::Table], searched: &[&str], target: Target) -> SearchResults {
     let dir = TestDir::new();
     let mut results = Vec::new();
     for i in 0..variants.len() {
@@ -323,10 +324,25 @@ fn search_json(variants: &[toml::Table], searched: &[&str]) -> serde_json::Value
     save_msgpack(&dir.0.join("results_1.msgpack"), &second).unwrap();
 
     let searched: Vec<String> = searched.iter().map(|s| s.to_string()).collect();
-    save_search(&dir.0, &dir.0, 2, variants, &searched).unwrap();
+    collect_search(&dir.0, 2, variants, &searched, target).unwrap()
+}
 
-    let text = std::fs::read_to_string(dir.0.join("search.json")).unwrap();
-    serde_json::from_str(&text).unwrap()
+fn search_json(variants: &[toml::Table], searched: &[&str]) -> serde_json::Value {
+    collect(variants, searched, Target::MedianEquity).search
+}
+
+#[test]
+fn the_best_variant_comes_from_the_target() {
+    let variants = [table("a = 1"), table("a = 2"), table("a = 3")];
+
+    let most_money = collect(&variants, &["a"], Target::MedianEquity);
+    assert_eq!(most_money.best, variants[2]);
+    assert_eq!(most_money.result.median_equity, 2.0);
+
+    // all the same, keep the first
+    let tied = collect(&variants, &["a"], Target::RuinRate);
+    assert_eq!(tied.best, variants[0]);
+    assert_eq!(tied.result.median_equity, 0.0);
 }
 
 #[test]

@@ -5,6 +5,7 @@ import { getParamValues, onParamsChange, renderStrategy, type StrategyInfo } fro
 import { initHeatmap } from "./heatmap";
 import { barsToTime, setBarsPerYear } from "./scale";
 import { addArrowKeys, pressButton, selectTab } from "./tabs";
+import { initResize } from "./resize";
 import { getSampling, initSampling } from "./sampling";
 import { initProgress, isCancelled, runWithProgress } from "./progress";
 import { initOptimisation, refreshOptimisation, setOptimisationData, setOptimisationStrategy } from "./optimisation";
@@ -206,6 +207,7 @@ window.addEventListener("DOMContentLoaded", () => {
   for (const v of VIEWS) $(`#tab-${v}`).addEventListener("click", () => setView(v));
   addArrowKeys($("#view-tabs"));
   watchResultsSize();
+  initResize();
 
   // ---------- strategy run ----------
 
@@ -861,7 +863,7 @@ window.addEventListener("DOMContentLoaded", () => {
       // show the first ticker
       setTickers(summary.tickers);
       const ohlcCount = summary.tickers.filter((t) => t.kind === "ohlc").length;
-      setOptimisationData(ohlcCount, summary.tickers.length - ohlcCount);
+      setOptimisationData(ohlcCount, summary.tickers.length - ohlcCount, summary.rows);
       resetPaths();
       await loadSeries(currentTicker);
       setView("candles");

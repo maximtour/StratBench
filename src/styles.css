@@ -23,10 +23,14 @@
   --error: #e5535f;
   --error-text: #f27d86;  /* red for small text */
 
-  --font-small: 11px;
-  --font-body: 12px;
+  /* type scale 12 / 14 / 16 / 24, as in fluent 2 and carbon */
+  --font-small: 12px;
+  --font-body: 14px;
+  --font-title: 14px;     /* semibold */
+  --font-large: 24px;
   --pad: 12px;            /* left and right of every panel */
-  --control-height: 26px;
+  --control-height: 30px;
+  --title-height: 36px;
 
   color-scheme: dark;     /* dropdowns and checkboxes */
 }
@@ -139,8 +143,9 @@ svg {
   display: grid;
   height: 100vh;
   /* the charts keep their space in a small window */
-  grid-template-columns: 240px minmax(0, 1fr) clamp(260px, 23vw, 320px);
-  grid-template-rows: minmax(0, 1fr) clamp(130px, 24vh, 210px);
+  /* the handles set these, see resize.ts */
+  grid-template-columns: var(--left-w, 260px) minmax(0, 1fr) var(--right-w, clamp(280px, 25vw, 340px));
+  grid-template-rows: minmax(0, 1fr) var(--console-h, clamp(140px, 24vh, 220px));
   grid-template-areas:
     "left view    right"
     "left console right";
@@ -154,6 +159,7 @@ svg {
 .right     { grid-area: right; }
 
 .panel {
+  position: relative; /* for the handles */
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -167,11 +173,11 @@ svg {
   justify-content: space-between;
   gap: 8px;
   flex: none;
-  height: 32px;
+  height: var(--title-height);
   padding: 0 var(--pad);
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-title);
   font-weight: 600;
 }
 
@@ -404,7 +410,7 @@ svg {
   margin: 0;
   padding: 0 32px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-body);
   line-height: 1.5;
   text-align: center;
 }
@@ -669,7 +675,7 @@ svg {
 
 .path-list li {
   padding: 4px 8px;
-  line-height: 16px;
+  line-height: 20px;
   cursor: pointer;
 }
 
@@ -790,7 +796,7 @@ details[open] > summary::before {
 
 .strat-name {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-title);
   font-weight: 600;
 }
 
@@ -1115,7 +1121,7 @@ details[open] > summary::before {
 }
 
 .run-foot .run-btn {
-  height: 32px;
+  height: var(--title-height);
 }
 
 .run-btn {
@@ -1230,7 +1236,7 @@ details[open] > summary::before {
 
 /* normal width numbers */
 .res-tile-value {
-  font-size: 22px;
+  font-size: var(--font-large);
   font-weight: 600;
 }
 
@@ -1511,6 +1517,7 @@ details[open] > summary::before {
 .tl-short::before { background: rgba(229, 83, 95, 0.28); }
 
 .orders {
+  position: relative; /* for the handle */
   display: flex;
   flex: none;
   flex-direction: column;
@@ -1524,7 +1531,7 @@ details[open] > summary::before {
   align-items: center;
   justify-content: space-between;
   flex: none;
-  height: 32px;
+  height: var(--title-height);
   padding: 0 var(--pad);
   border-bottom: 1px solid var(--border);
   font-weight: 600;
@@ -1742,6 +1749,24 @@ details[open] > summary::before {
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
+}
+
+.walk {
+  flex: none;
+  max-height: 35%;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.walk tbody tr.active {
+  box-shadow: inset 2px 0 var(--warn);
+}
+
+.opt-detail {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
 .heat-panel {
@@ -1920,6 +1945,7 @@ details[open] > summary::before {
 }
 
 .rank {
+  position: relative; /* for the handle */
   display: flex;
   flex: none;
   flex-direction: column;
@@ -1961,3 +1987,44 @@ details[open] > summary::before {
     transition: none !important;
   }
 }
+
+/* ── resize handles, see resize.ts ──────────────────────────── */
+
+.splitter {
+  position: absolute;
+  z-index: 20;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+.resizing-x .splitter.split-x:active,
+.resizing-y .splitter.split-y:active {
+  background: var(--accent);
+  outline: none;
+}
+
+.split-x {
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: col-resize;
+}
+
+.split-y {
+  left: 0;
+  right: 0;
+  height: 5px;
+  cursor: row-resize;
+}
+
+.edge-right { right: 0; }
+.edge-left  { left: 0; }
+.edge-top   { top: 0; }
+
+/* keep the cursor and stop text selection while dragging */
+.resizing-x,
+.resizing-x * { cursor: col-resize !important; user-select: none; }
+.resizing-y,
+.resizing-y * { cursor: row-resize !important; user-select: none; }

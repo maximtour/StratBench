@@ -6,7 +6,6 @@ use std::collections::HashSet;
 
 fn settings(alpha: f64, max_iterations: usize) -> GradientSettings {
     GradientSettings {
-        target: Target::MedianEquity,
         alpha,
         max_iterations,
         points: 1,
@@ -21,6 +20,7 @@ fn axes(sizes: &[i64]) -> Vec<Vec<toml::Value>> {
 
 fn job(sizes: &[i64], alpha: f64, max_iterations: usize) -> GradientJob {
     GradientJob {
+        target: Target::MedianEquity,
         settings: settings(alpha, max_iterations),
         params: toml::from_str("fixed = 5").unwrap(),
         names: (0..sizes.len()).map(|i| format!("p{i}")).collect(),
@@ -69,7 +69,7 @@ fn job_only_searches_params_with_several_values() {
     )
     .unwrap();
 
-    let job = create_job(&defaults, &StrategyParameters { params }, &settings(0.1, 5), 9).unwrap();
+    let job = create_job(&defaults, &StrategyParameters { params }, Target::MedianEquity, &settings(0.1, 5), 9).unwrap();
 
     assert_eq!(job.names, vec!["a"]);
     assert_eq!(job.axes[0].len(), 3);
