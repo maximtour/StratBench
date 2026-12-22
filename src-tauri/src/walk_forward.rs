@@ -14,11 +14,18 @@ use crate::simulation::{progress_reporter, strategy_with_params};
 
 // rows to fit and test on, same as optimisation.ts
 fn split_windows(rows: usize, window_percent: f64) -> Vec<(Range<usize>, Range<usize>)> {
+    // calculate the number of bars will go in a window
     let size = (rows as f64 * window_percent / 100.0 + 1e-9).floor() as usize;
-    let count = (rows / size - 1).max(1); // the last one has nothing to test on
 
+    // calculate the number of windows
+    let count = (rows / size - 1).max(1);
+
+    // init the window array
     let mut windows = Vec::with_capacity(count);
+
+    // for every window
     for i in 0..count {
+        // mark out where the test window begins
         let test_start = (i + 1) * size;
 
         // the last test gets the leftover rows
@@ -27,7 +34,14 @@ fn split_windows(rows: usize, window_percent: f64) -> Vec<(Range<usize>, Range<u
         } else {
             test_start + size
         };
-        windows.push((i * size..test_start, test_start..test_end));
+
+        // the tain range
+        let a = i * size..test_start;
+
+        // the test range
+        let b = test_start..test_end;
+
+        windows.push((a, b));
     }
 
     windows
@@ -58,27 +72,36 @@ fn walk_forward(
     settings: &SearchSettings,
     on_progress: &mut dyn FnMut(usize, usize),
 ) -> Result<serde_json::Value, String> {
+    // grab our rows
     let rows = series.values().map(Series::len).min().unwrap_or(0);
+
+    // aquire the windows
     let windows = split_windows(rows, settings.window_percent);
+
+    // an empty strategy
     let nothing = StrategyParameters {
         params: toml::Table::new(),
     };
+
+    // init the results array
     let mut results = Vec::with_capacity(windows.len());
 
     // for every window
     for (i, (fit_rows, test_rows)) in windows.iter().enumerate() {
+        // fill the train and test series based on the ranges calculated for the window
         let fit_series = slice_series(series, fit_rows);
         let test_series = slice_series(series, test_rows);
 
         // progress of all windows, each one is a fit and a test
         let mut fit_total = 0;
+
         let mut report = |done, total| {
             fit_total = total;
             let work = total + settings.sim_count;
             on_progress(i * work + done, windows.len() * work);
         };
 
-        // find the best params
+        // find the best params on the training window
         let fit = match &settings.gradient {
             Some(gradient) => run_gradient_search(
                 run_dir,
@@ -99,7 +122,7 @@ fn walk_forward(
             )?,
         };
 
-        // run them on the next window
+        // run them on the next window (which is the test series)
         let mut report = |done, total| {
             let work = fit_total + total;
             on_progress(i * work + fit_total + done, windows.len() * work);
@@ -113,6 +136,7 @@ fn walk_forward(
             &mut report,
         )?;
 
+        // result time
         results.push(serde_json::json!({
             "fit": times(&fit_series),
             "test": times(&test_series),
