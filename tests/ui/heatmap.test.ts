@@ -83,6 +83,31 @@ describe("reading the results", () => {
     expect(cells()).toHaveLength(2);
   });
 
+  it("spaces the columns by how far apart the values are", () => {
+    heatmap.showSearchResults(search(["a"], { "0": result(1), "1": result(2), "4": result(3) }), {});
+    expect(texts(".heat-x-label")).toEqual(["0", "1", "", "", "4"]);
+    expect(cells().map((c) => c.style.gridArea)).toEqual(["1 / 2", "1 / 3", "1 / 6"]);
+  });
+
+  it("never spreads an axis past 500 columns", () => {
+    heatmap.showSearchResults(search(["b"], { "0": result(1), "0.001": result(2), "1000": result(3) }), {});
+    // 0 and 0.001 stay next to each other, 1000 is 500 columns on
+    expect(texts(".heat-x-label")).toHaveLength(502);
+    expect(cells().map((c) => c.style.gridArea)).toEqual(["1 / 2", "1 / 3", "1 / 503"]);
+  });
+
+  it("paints only the tested variants in a big spread out image", () => {
+    const ctx = fakeCanvas();
+    const row = () => ({ "0": result(1), "1": result(2), "100": result(3) });
+    heatmap.showSearchResults(search(["a", "d"], { "0": row(), "1": row(), "100": row() }), {});
+    const image = ctx.putImageData.mock.calls[0][0] as { data: Uint8ClampedArray };
+    const alpha = (col: number, row: number) => image.data[(row * 101 + col) * 4 + 3];
+    expect($<HTMLCanvasElement>(".heat-image").width).toBe(101);
+    expect([alpha(0, 0), alpha(100, 100), alpha(1, 99)]).toEqual([255, 255, 255]);
+    expect(alpha(50, 50)).toBe(0); // a gap
+    expect(image.data.filter((_, i) => i % 4 === 3 && image.data[i] > 0)).toHaveLength(9);
+  });
+
   it("clears everything", () => {
     heatmap.showSearchResults(grid(), {});
     heatmap.clearSearchResults();

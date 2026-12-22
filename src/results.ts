@@ -11,31 +11,36 @@ export type Fill = {
 };
 
 // same as models.rs
+type PathStats = {
+  total_return: number;      // final / start - 1
+  max_drawdown: number;      // worst fall from a peak
+  volatility: number | null; // std dev of the returns, per bar
+  sharpe: number | null;     // mean / std dev, per bar
+  fills: number;
+  exposure: number;          // share of bars with a position
+};
+
+// profit of every round trip added up
+type TradeTotals = { count: number; wins: number; gross_win: number; gross_loss: number };
+
+// same as models.rs, worked out in rust so it stays small
 export type StrategyRun = {
   map: string[];
   starting_capital: number;
-  sims: Fill[][];         // fills of every path
-  closes: number[][][];   // closes[path][ticker][t]
+  paths: number;
+  steps: number;
+  bands: number[][];   // equity quantiles, bands[quantile][t]
+  stats: PathStats[];
+  trades: TradeTotals;
   run_dir: string;
-};
-
-// result of one path
-type PathStats = {
-  totalReturn: number;  // final / start - 1
-  maxDrawdown: number;  // worst fall from a peak
-  volatility: number;   // std dev of the returns, per bar
-  sharpe: number;       // mean / std dev, per bar
-  fills: number;
-  exposure: number;     // share of bars with a position
 };
 
 type Analysis = {
   start: number;
   steps: number;
   paths: number;
-  equity: Float64Array[];  // equity[path][t]
   stats: PathStats[];
-  trades: number[];        // profit of every trade
+  trades: TradeTotals;
 };
 
 // ---------- maths ----------
@@ -54,130 +59,6 @@ const sortedNumbers = (values: number[]) =>
   values.filter(Number.isFinite).sort((a, b) => a - b);
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
-
-// rebuild the equity of one path
-function replayPath(run: StrategyRun, s: number, trades: number[]): { equity: Float64Array; stats: PathStats } {
-  const closes = run.closes[s];
-  const fills = run.sims[s];
-  const tickers = closes.length;
-  const steps = closes[0]?.length ?? 0;
-
-  let cash = run.starting_capital;
-  const pos = new Float64Array(tickers);
-  const tradeCash = new Float64Array(tickers); // cash of each open trade
-  const equity = new Float64Array(steps);
-  let exposed = 0;
-  let next = 0; // next fill
-
-  const isFlat = (q: number) => Math.abs(q) < 1e-9;
-
-  for (let t = 0; t < steps; t++) {
-    // fills happen at the open
-    while (next < fills.length && fills[next].t === t) {
-      const f = fills[next++];
-      const k = f.ticker;
-      const flow = -f.quantity * f.price - f.commission;
-      cash += flow;
-
-      const before = pos[k];
-      const after = before + f.quantity;
-
-      if (isFlat(before)) {
-        tradeCash[k] = flow; // new trade
-      } else if (isFlat(after) || Math.sign(after) === Math.sign(before)) {
-        tradeCash[k] += flow;
-        if (isFlat(after)) trades.push(tradeCash[k]); // closed
-      } else {
-        // long to short or back, split the fill
-        const closing = Math.abs(before) / Math.abs(f.quantity);
-        trades.push(tradeCash[k] + flow * closing);
-        tradeCash[k] = flow * (1 - closing);
-      }
-      pos[k] = isFlat(after) ? 0 : after;
-    }
-
-    let value = cash;
-    let any = false;
-    for (let k = 0; k < tickers; k++) {
-      if (pos[k] !== 0) {
-        value += pos[k] * closes[k][t];
-        any = true;
-      }
-    }
-    equity[t] = value;
-    if (any) exposed++;
-  }
-
-  // close open trades at the last close
-  for (let k = 0; k < tickers; k++) {
-    if (pos[k] !== 0) trades.push(tradeCash[k] + pos[k] * closes[k][steps - 1]);
-  }
-
-  // drawdown and returns
-  let peak = -Infinity;
-  let maxDrawdown = 0;
-  const returns: number[] = [];
-  for (let t = 0; t < steps; t++) {
-    const v = equity[t];
-    if (v > peak) peak = v;
-    if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - v) / peak);
-    if (t > 0 && equity[t - 1] > 0) returns.push(v / equity[t - 1] - 1);
-  }
-
-  let volatility = NaN;
-  let sharpe = NaN;
-  if (returns.length > 1) {
-    const m = mean(returns);
-    const variance = returns.reduce((a, r) => a + (r - m) ** 2, 0) / (returns.length - 1);
-    volatility = Math.sqrt(variance);
-    sharpe = volatility > 0 ? m / volatility : NaN;
-  }
-
-  return {
-    equity,
-    stats: {
-      totalReturn: steps > 0 ? equity[steps - 1] / run.starting_capital - 1 : 0,
-      maxDrawdown,
-      volatility,
-      sharpe,
-      fills: fills.length,
-      exposure: steps > 0 ? exposed / steps : 0,
-    },
-  };
-}
-
-function analyse(run: StrategyRun): Analysis {
-  const trades: number[] = [];
-  const equity: Float64Array[] = [];
-  const stats: PathStats[] = [];
-  for (let s = 0; s < run.sims.length; s++) {
-    const path = replayPath(run, s, trades);
-    equity.push(path.equity);
-    stats.push(path.stats);
-  }
-  return {
-    start: run.starting_capital,
-    steps: equity[0]?.length ?? 0,
-    paths: run.sims.length,
-    equity,
-    stats,
-    trades,
-  };
-}
-
-// bands[quantile][t]
-const QUANTILES = [0.05, 0.25, 0.5, 0.75, 0.95];
-
-function equityBands(a: Analysis): Float64Array[] {
-  const bands = QUANTILES.map(() => new Float64Array(a.steps));
-  const column = new Float64Array(a.paths);
-  for (let t = 0; t < a.steps; t++) {
-    for (let s = 0; s < a.paths; s++) column[s] = a.equity[s][t];
-    column.sort();
-    QUANTILES.forEach((q, i) => (bands[i][t] = quantile(column, q)));
-  }
-  return bands;
-}
 
 // ---------- formatting ----------
 
@@ -262,7 +143,7 @@ const MARGIN = { top: 12, right: 16, bottom: 26, left: 64 };
 
 // ---------- equity fan ----------
 
-function drawEquity(container: HTMLElement, a: Analysis, bands: Float64Array[]) {
+function drawEquity(container: HTMLElement, a: Analysis, bands: number[][]) {
   container.replaceChildren();
   const width = container.clientWidth;
   const height = container.clientHeight;
@@ -301,7 +182,7 @@ function drawEquity(container: HTMLElement, a: Analysis, bands: Float64Array[]) 
   }
 
   // outer 5-95%, inner 25-75%
-  const area = (top: Float64Array, bottom: Float64Array) => {
+  const area = (top: number[], bottom: number[]) => {
     let d = `M${x(0)},${y(top[0])}`;
     for (let t = 1; t < a.steps; t++) d += `L${x(t)},${y(top[t])}`;
     for (let t = a.steps - 1; t >= 0; t--) d += `L${x(t)},${y(bottom[t])}`;
@@ -511,25 +392,25 @@ function tile(label: string, value: string, note: string): HTMLElement {
 }
 
 function renderTiles(container: HTMLElement, a: Analysis) {
-  const returns = sortedNumbers(a.stats.map((s) => s.totalReturn));
-  const drawdowns = sortedNumbers(a.stats.map((s) => s.maxDrawdown));
-  const losing = a.stats.filter((s) => s.totalReturn < 0).length;
-  const wins = a.trades.filter((p) => p > 0).length;
+  const returns = sortedNumbers(a.stats.map((s) => s.total_return));
+  const drawdowns = sortedNumbers(a.stats.map((s) => s.max_drawdown));
+  const losing = a.stats.filter((s) => s.total_return < 0).length;
+  const { count, wins } = a.trades;
 
   container.replaceChildren(
     tile("Median return", signedPct(quantile(returns, 0.5)), `5th to 95th: ${signedPct(quantile(returns, 0.05))} to ${signedPct(quantile(returns, 0.95))}`),
     tile("Chance of a loss", pct(losing / a.paths, 0), `${losing.toLocaleString()} of ${a.paths.toLocaleString()} paths end below start`),
     tile("Median max drawdown", pct(quantile(drawdowns, 0.5)), `95th: ${pct(quantile(drawdowns, 0.95))}`),
-    tile("Win rate", a.trades.length ? pct(wins / a.trades.length, 0) : "–", `${a.trades.length.toLocaleString()} round trips`),
+    tile("Win rate", count ? pct(wins / count, 0) : "–", `${count.toLocaleString()} round trips`),
   );
 }
 
 // one metric per row
 const METRICS: { label: string; get: (s: PathStats) => number; format: (x: number) => string }[] = [
-  { label: "Total return", get: (s) => s.totalReturn, format: (x) => signedPct(x) },
-  { label: "Max drawdown", get: (s) => s.maxDrawdown, format: (x) => pct(x) },
-  { get label() { return `Volatility (${scaleName()})`; }, get: (s) => s.volatility, format: (x) => pct(annualise(x), 1) },
-  { get label() { return `Sharpe (${scaleName()})`; }, get: (s) => s.sharpe, format: (x) => num(annualise(x), 2) },
+  { label: "Total return", get: (s) => s.total_return, format: (x) => signedPct(x) },
+  { label: "Max drawdown", get: (s) => s.max_drawdown, format: (x) => pct(x) },
+  { get label() { return `Volatility (${scaleName()})`; }, get: (s) => s.volatility ?? NaN, format: (x) => pct(annualise(x), 1) },
+  { get label() { return `Sharpe (${scaleName()})`; }, get: (s) => s.sharpe ?? NaN, format: (x) => num(annualise(x), 2) },
   { label: "Fills", get: (s) => s.fills, format: (x) => num(x, 1) },
   { label: "Time in market", get: (s) => s.exposure, format: (x) => pct(x, 0) },
 ];
@@ -560,17 +441,15 @@ function renderStatsTable(table: HTMLTableElement, a: Analysis) {
 }
 
 function renderTrades(list: HTMLElement, a: Analysis) {
-  const wins = a.trades.filter((p) => p > 0);
-  const losses = a.trades.filter((p) => p <= 0);
-  const grossWin = wins.reduce((x, y) => x + y, 0);
-  const grossLoss = -losses.reduce((x, y) => x + y, 0);
+  const { count, wins, gross_win: grossWin, gross_loss: grossLoss } = a.trades;
+  const losses = count - wins;
 
   const facts: [string, string][] = [
-    ["Round trips", a.trades.length.toLocaleString()],
-    ["Per path", num(a.trades.length / a.paths, 1)],
-    ["Average trade", a.trades.length ? signedMoney(mean(a.trades)) : "–"],
-    ["Average win", wins.length ? signedMoney(grossWin / wins.length) : "–"],
-    ["Average loss", losses.length ? signedMoney(-grossLoss / losses.length) : "–"],
+    ["Round trips", count.toLocaleString()],
+    ["Per path", num(count / a.paths, 1)],
+    ["Average trade", count ? signedMoney((grossWin - grossLoss) / count) : "–"],
+    ["Average win", wins ? signedMoney(grossWin / wins) : "–"],
+    ["Average loss", losses ? signedMoney(-grossLoss / losses) : "–"],
     ["Profit factor", grossLoss > 0 ? num(grossWin / grossLoss, 2) : "–"],
   ];
   list.replaceChildren(
@@ -586,7 +465,7 @@ function renderTrades(list: HTMLElement, a: Analysis) {
 
 // ---------- public api ----------
 
-let current: { a: Analysis; bands: Float64Array[] } | null = null;
+let current: { a: Analysis; bands: number[][] } | null = null;
 
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
@@ -595,14 +474,14 @@ export function redrawResults() {
   if (!current) return;
   const { a, bands } = current;
   drawEquity(el("#res-equity"), a, bands);
-  drawDistribution(el("#res-ret-dist"), a.stats.map((s) => s.totalReturn), (x) => signedPct(x, 0), (x) => signedPct(x, 1), 0, null);
-  drawDistribution(el("#res-dd-dist"), a.stats.map((s) => s.maxDrawdown), (x) => pct(x, 0), (x) => pct(x, 1), null, 0);
+  drawDistribution(el("#res-ret-dist"), a.stats.map((s) => s.total_return), (x) => signedPct(x, 0), (x) => signedPct(x, 1), 0, null);
+  drawDistribution(el("#res-dd-dist"), a.stats.map((s) => s.max_drawdown), (x) => pct(x, 0), (x) => pct(x, 1), null, 0);
 }
 
 // show a finished run, returns a summary
 export function showResults(run: StrategyRun): string {
-  const a = analyse(run);
-  current = { a, bands: equityBands(a) };
+  const a: Analysis = { start: run.starting_capital, steps: run.steps, paths: run.paths, stats: run.stats, trades: run.trades };
+  current = { a, bands: run.bands };
 
   el("#results-empty").hidden = true;
   el("#results").hidden = false;
@@ -613,8 +492,8 @@ export function showResults(run: StrategyRun): string {
   renderTrades(el("#res-trades"), a);
   redrawResults();
 
-  const median = quantile(sortedNumbers(a.stats.map((s) => s.totalReturn)), 0.5);
-  return `${a.paths.toLocaleString()} paths, median return ${signedPct(median)}, ${a.trades.length.toLocaleString()} round trips`;
+  const median = quantile(sortedNumbers(a.stats.map((s) => s.total_return)), 0.5);
+  return `${a.paths.toLocaleString()} paths, median return ${signedPct(median)}, ${a.trades.count.toLocaleString()} round trips`;
 }
 
 // keep the charts sized

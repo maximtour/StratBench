@@ -77,6 +77,9 @@ const LABEL_ROWS = 16;
 const MAX_BUTTONS = 1500;
 const NO_VALUE = [27, 27, 29]; // same as --panel-2
 
+// most columns an axis spreads out to
+const MAX_SLOTS = 500;
+
 const MIN_CELLS = 4;  // max zoom
 const DRAG_START = 4; // pixels before a click is a drag
 const DOUBLE_CLICK = 400; // ms between the clicks
@@ -85,6 +88,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySel
 
 let names: string[] = [];       // params we searched
 let axes: Value[][] = [];       // every value of each param
+let slots: (Value | null)[][] = []; // columns of each axis, null is a gap
+let slotOf: Map<Value, number>[] = []; // column of each value
 let variants: Variant[] = [];
 let byKey = new Map<string, Variant>();
 let baseParams: Record<string, unknown> = {}; // params we didn't search
@@ -193,12 +198,39 @@ const hideTip = () => ($("#heat-tip").hidden = true);
 
 // ---------- heatmap ----------
 
-// variant at x, y
-function variantAt(x: Value, y: Value | null): Variant | undefined {
+// space the values out by how far apart they are
+function spread(values: Value[]): (Value | null)[] {
+  const xs = values.map(Number);
+  let smallest = Infinity;
+  for (let i = 1; i < xs.length; i++) smallest = Math.min(smallest, xs[i] - xs[i - 1]);
+  const unit = Math.max(smallest, (xs[xs.length - 1] - xs[0]) / MAX_SLOTS);
+
+  const out: (Value | null)[] = [values[0]];
+  for (let i = 1; i < xs.length; i++) {
+    const gaps = Math.max(1, Math.round((xs[i] - xs[i - 1]) / unit));
+    for (let k = 1; k < gaps; k++) out.push(null);
+    out.push(values[i]);
+  }
+  return out;
+}
+
+// variant at x, y, none in a gap
+function variantAt(x: Value | null, y: Value | null): Variant | undefined {
+  const hasY = axisChoice.y >= 0;
+  if (x === null || (hasY && y === null)) return undefined;
   const values = [...slice];
   values[axisChoice.x] = x;
-  if (y !== null) values[axisChoice.y] = y;
+  if (hasY) values[axisChoice.y] = y!;
   return byKey.get(keyOf(values));
+}
+
+// column and row of a variant, null if it's in another slice
+function slotAt(v: Variant): { col: number; row: number } | null {
+  const { x, y } = axisChoice;
+  if (!v.values.every((value, i) => i === x || i === y || value === slice[i])) return null;
+  const col = slotOf[x].get(v.values[x])!;
+  const row = y < 0 ? 0 : slots[y].length - 1 - slotOf[y].get(v.values[y])!;
+  return { col, row };
 }
 
 function heatCell(v: Variant, metric: Metric, share: number | null, showLabel: boolean): HTMLElement {
@@ -223,12 +255,24 @@ function heatCell(v: Variant, metric: Metric, share: number | null, showLabel: b
   return cell;
 }
 
-// axis label, blank if there's no room
-function axisLabel(value: Value | null, i: number, shown: number, most: number, className: string): HTMLElement {
+// labels of the columns in view, blank if there's no room
+function axisLabels(values: (Value | null)[], from: number, shown: number, most: number): string[] {
+  const every = Math.ceil(shown / most);
+  const out: string[] = [];
+  let last = -Infinity;
+  for (let i = 0; i < from + shown; i++) {
+    const show = values[i] !== null && i - last >= every;
+    if (show) last = i;
+    if (i >= from) out.push(show ? String(values[i]) : "");
+  }
+  return out;
+}
+
+function axisLabel(text: string, className: string, area: string): HTMLElement {
   const label = document.createElement("span");
   label.className = className;
-  const every = Math.ceil(shown / most);
-  label.textContent = value !== null && i % every === 0 ? String(value) : "";
+  label.textContent = text;
+  label.style.gridArea = area;
   return label;
 }
 
@@ -245,11 +289,11 @@ function drawHeatmap() {
 
 // y values, biggest at the top
 const yValues = (): (Value | null)[] =>
-  axisChoice.y < 0 ? [null] : [...axes[axisChoice.y]].reverse();
+  axisChoice.y < 0 ? [null] : [...slots[axisChoice.y]].reverse();
 
 // cells in view
 function inView() {
-  const allXs = axes[axisChoice.x];
+  const allXs = slots[axisChoice.x];
   const allYs = yValues();
   const cols = Math.round(zoom.cols);
   const rows = Math.round(zoom.rows);
@@ -258,26 +302,45 @@ function inView() {
   return { left, top, xs: allXs.slice(left, left + cols), ys: allYs.slice(top, top + rows) };
 }
 
+type Draw = (v: Variant, col: number, row: number) => void;
+
+// every variant in view with its column and row, row by row
+function eachCell(draw: Draw) {
+  const { xs, ys } = inView();
+  ys.forEach((y, row) => xs.forEach((x, col) => {
+    const v = variantAt(x, y);
+    if (v) draw(v, col, row);
+  }));
+}
+
+// same in any order, loops over whichever is fewer
+function eachInView(draw: Draw) {
+  const { left, top, xs, ys } = inView();
+  if (xs.length * ys.length <= variants.length) return eachCell(draw);
+  for (const v of variants) {
+    const at = slotAt(v);
+    if (!at) continue;
+    const col = at.col - left;
+    const row = at.row - top;
+    if (col >= 0 && col < xs.length && row >= 0 && row < ys.length) draw(v, col, row);
+  }
+}
+
 // paint the cells as an image
-function cellImage(xs: Value[], ys: (Value | null)[]): HTMLElement {
+function cellImage(cols: number, rows: number): HTMLElement {
   const canvas = document.createElement("canvas");
   canvas.className = "heat-image";
-  canvas.width = xs.length;
-  canvas.height = ys.length;
-  canvas.style.gridArea = `1 / 2 / ${ys.length + 1} / ${xs.length + 2}`;
+  canvas.width = cols;
+  canvas.height = rows;
+  canvas.style.gridArea = `1 / 2 / ${rows + 1} / ${cols + 2}`;
 
   const ctx = canvas.getContext("2d")!;
-  const image = ctx.createImageData(xs.length, ys.length);
-  let at = 0;
-  for (const y of ys) {
-    for (const x of xs) {
-      const v = variantAt(x, y);
-      const share = v ? score(v) : null;
-      const colour = share === null ? NO_VALUE : rampColour(share);
-      image.data.set([...colour, v ? 255 : 0], at);
-      at += 4;
-    }
-  }
+  const image = ctx.createImageData(cols, rows);
+  eachInView((v, col, row) => {
+    const share = score(v);
+    const colour = share === null ? NO_VALUE : rampColour(share);
+    image.data.set([...colour, 255], (row * cols + col) * 4);
+  });
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
@@ -300,28 +363,28 @@ function drawCells() {
   grid.style.gridTemplateColumns = `calc(${longest}ch + 6px) repeat(${cols}, minmax(0, 1fr))`;
   grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr)) max-content`;
   grid.style.gap = asImage || Math.max(cols, rows) > 40 ? "0" : "2px";
-  grid.classList.toggle("zoomed", cols < axes[axisChoice.x].length || rows < yValues().length);
+  grid.classList.toggle("zoomed", cols < slots[axisChoice.x].length || rows < yValues().length);
 
   const cells = document.createDocumentFragment();
-  if (asImage) cells.append(cellImage(xs, ys));
-  ys.forEach((y, i) => {
-    const label = axisLabel(y, top + i, rows, 20, "heat-y-label");
-    label.style.gridArea = `${i + 1} / 1`;
-    cells.append(label);
+  const addCell = (v: Variant, col: number, row: number) => {
+    const cell = heatCell(v, metric, score(v), showLabel);
+    cell.style.gridArea = `${row + 1} / ${col + 2}`;
+    cells.append(cell);
+  };
+  if (asImage) {
+    cells.append(cellImage(cols, rows));
+    // keep the outline of the selected cell
+    const at = selected && slotAt(selected);
+    const col = at ? at.col - left : -1;
+    const row = at ? at.row - top : -1;
+    if (col >= 0 && col < cols && row >= 0 && row < rows) addCell(selected!, col, row);
+  } else {
+    eachCell(addCell);
+  }
 
-    xs.forEach((x, k) => {
-      const v = variantAt(x, y);
-      if (!v || (asImage && v !== selected)) return; // keep the outline of the selected cell
-      const cell = heatCell(v, metric, score(v), showLabel);
-      cell.style.gridArea = `${i + 1} / ${k + 2}`;
-      cells.append(cell);
-    });
-  });
-  xs.forEach((x, i) => {
-    const label = axisLabel(x, left + i, cols, 12, "heat-x-label");
-    label.style.gridArea = `${rows + 1} / ${i + 2}`;
-    cells.append(label);
-  });
+  axisLabels(yValues(), top, rows, 20).forEach((text, i) => cells.append(axisLabel(text, "heat-y-label", `${i + 1} / 1`)));
+  axisLabels(slots[axisChoice.x], left, cols, 12)
+    .forEach((text, i) => cells.append(axisLabel(text, "heat-x-label", `${rows + 1} / ${i + 2}`)));
   grid.replaceChildren(cells);
 
   // give the focus back
@@ -332,12 +395,12 @@ function drawCells() {
 
 // show every cell
 function fitZoom() {
-  zoom = { x: 0, y: 0, cols: axes[axisChoice.x].length, rows: yValues().length };
+  zoom = { x: 0, y: 0, cols: slots[axisChoice.x].length, rows: yValues().length };
 }
 
 // keep the view inside the heatmap
 function clampZoom() {
-  const width = axes[axisChoice.x].length;
+  const width = slots[axisChoice.x].length;
   const height = yValues().length;
   zoom.cols = Math.min(Math.max(zoom.cols, MIN_CELLS), width);
   zoom.rows = Math.min(Math.max(zoom.rows, MIN_CELLS), height);
@@ -347,8 +410,7 @@ function clampZoom() {
 
 // pan to a variant if it's off screen
 function showVariant(v: Variant) {
-  const x = axes[axisChoice.x].indexOf(v.values[axisChoice.x]);
-  const y = axisChoice.y < 0 ? 0 : yValues().indexOf(v.values[axisChoice.y]);
+  const { col: x, row: y } = slotAt(v)!; // v is in the slice
   const { left, top, xs, ys } = inView();
   if (x < left || x >= left + xs.length) zoom.x = x + 0.5 - zoom.cols / 2;
   if (y < top || y >= top + ys.length) zoom.y = y + 0.5 - zoom.rows / 2;
@@ -804,6 +866,12 @@ export function showSearchResults(
   axes = names.map((_, i) =>
     [...new Set(variants.map((v) => v.values[i]))].sort((a, b) => Number(a) - Number(b)),
   );
+  slots = axes.map(spread);
+  slotOf = slots.map((column) => {
+    const at = new Map<Value, number>();
+    column.forEach((value, i) => value !== null && at.set(value, i));
+    return at;
+  });
 
   $("#opt-applied").textContent = "Click a cell or a row to use its parameters.";
   $("#opt-empty").hidden = true;

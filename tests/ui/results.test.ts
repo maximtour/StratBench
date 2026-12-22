@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Fill, StrategyRun } from "../../src/results";
+import type { StrategyRun } from "../../src/results";
 import { $, setSize, text, texts } from "./helpers";
 
 let results: typeof import("../../src/results");
@@ -7,12 +7,21 @@ beforeEach(async () => {
   results = await import("../../src/results");
 });
 
-const fill = (t: number, quantity: number, price: number, commission = 0, ticker = 0): Fill =>
-  ({ t, ticker, quantity, price, commission });
+type PathStats = StrategyRun["stats"][number];
+type Totals = StrategyRun["trades"];
 
-// run over one ticker, one list of closes and fills per path
-function run(closes: number[][], sims: Fill[][]): StrategyRun {
-  return { map: ["AAA"], starting_capital: 1000, sims, closes: closes.map((c) => [c]), run_dir: "runs/1" };
+// rust replays the fills, see src-tauri/src/tests/results.rs
+const path = (total_return: number, extra: Partial<PathStats> = {}): PathStats => ({
+  total_return, max_drawdown: 0.1, volatility: 0.01, sharpe: 0.1, fills: 2, exposure: 0.5, ...extra,
+});
+const totals = (count = 0, wins = 0, gross_win = 0, gross_loss = 0): Totals => ({ count, wins, gross_win, gross_loss });
+const flat = (steps: number) => Array.from({ length: 5 }, () => Array<number>(steps).fill(1000));
+
+function run(stats: PathStats[], trades = totals(), bands = flat(3)): StrategyRun {
+  return {
+    map: ["AAA"], starting_capital: 1000, paths: stats.length, steps: bands[0].length,
+    bands, stats, trades, run_dir: "runs/1",
+  };
 }
 
 // values of the tables and tiles by name
@@ -33,72 +42,20 @@ function stats(name: string) {
 }
 
 describe("profit of the trades", () => {
-  it("counts a long from its fills and fees", () => {
-    // buy 10 at 10, sell at 12, fee of 1 each way
-    results.showResults(run([[10, 10, 12]], [[fill(1, 10, 10, 1), fill(2, -10, 12, 1)]]));
-    expect(fact("Round trips")).toBe("1");
-    expect(fact("Average trade")).toBe("+18");
-    expect(stats("Total return")[1]).toBe("+1.8%");
-  });
-
-  it("counts a short that falls as a win", () => {
-    results.showResults(run([[10, 10, 8]], [[fill(1, -10, 10), fill(2, 10, 8)]]));
-    expect(fact("Average win")).toBe("+20");
-    expect(tile("Win rate")[0]).toBe("100%");
-  });
-
-  it("closes an open trade at the last close", () => {
-    results.showResults(run([[10, 10, 15]], [[fill(1, 10, 10)]]));
-    expect(fact("Round trips")).toBe("1");
-    expect(fact("Average trade")).toBe("+50");
-  });
-
-  it("keeps adding and reducing in one trade", () => {
-    const fills = [fill(1, 10, 10), fill(2, 10, 12), fill(3, -5, 14), fill(4, -15, 14)];
-    results.showResults(run([[10, 10, 12, 14, 14]], [fills]));
-    expect(fact("Round trips")).toBe("1");
-    expect(fact("Average trade")).toBe("+60"); // 10 * 4 + 10 * 2
-  });
-
-  it("splits a fill that flips long to short", () => {
-    // long 10 makes 20, then short 5 loses 10
-    const fills = [fill(1, 10, 10), fill(2, -15, 12), fill(3, 5, 14)];
-    results.showResults(run([[10, 10, 12, 14]], [fills]));
+  it("averages the trades from the totals", () => {
+    // a win of 20 and a loss of 10
+    results.showResults(run([path(0.01)], totals(2, 1, 20, 10)));
     expect(fact("Round trips")).toBe("2");
+    expect(fact("Per path")).toBe("2.0");
+    expect(fact("Average trade")).toBe("+5");
     expect(fact("Average win")).toBe("+20");
     expect(fact("Average loss")).toBe("−10");
     expect(fact("Profit factor")).toBe("2.00");
-  });
-
-  it("shares the fee of a flip between both trades", () => {
-    // 3 of fees, 2 for closing 10 and 1 for opening 5
-    const fills = [fill(1, 10, 10), fill(2, -15, 10, 3), fill(3, 5, 10)];
-    results.showResults(run([[10, 10, 10, 10]], [fills]));
-    expect(fact("Average trade")).toBe("−1.5");
-  });
-
-  it("treats tiny leftovers as flat", () => {
-    // 0.1 + 0.2 - 0.3 isn't exactly 0
-    const fills = [fill(1, 0.1, 10), fill(1, 0.2, 10), fill(2, -0.3, 10)];
-    results.showResults(run([[10, 10, 10, 99]], [fills]));
-    expect(fact("Round trips")).toBe("1");
-    expect(stats("Time in market")[1]).toBe("25%");
-  });
-
-  it("keeps the tickers apart", () => {
-    const two: StrategyRun = {
-      map: ["AAA", "BBB"], starting_capital: 1000, run_dir: "",
-      sims: [[fill(1, 1, 10, 0, 0), fill(1, -1, 50, 0, 1)]],
-      closes: [[[10, 10, 15], [50, 50, 40]]],
-    };
-    results.showResults(two);
-    expect(fact("Round trips")).toBe("2");
-    expect(fact("Average trade")).toBe("+7.5"); // 5 and 10
-    expect(stats("Total return")[1]).toBe("+1.5%");
+    expect(tile("Win rate")).toEqual(["50%", "2 round trips"]);
   });
 
   it("has no profit factor without losses", () => {
-    results.showResults(run([[10, 10, 12]], [[fill(1, 1, 10)]]));
+    results.showResults(run([path(0.01)], totals(1, 1, 5, 0)));
     expect(fact("Profit factor")).toBe("–");
     expect(fact("Average loss")).toBe("–");
   });
@@ -106,7 +63,7 @@ describe("profit of the trades", () => {
 
 describe("stats of the paths", () => {
   it("shows dashes and zeros when nothing was traded", () => {
-    const summary = results.showResults(run([[10, 11, 12]], [[]]));
+    const summary = results.showResults(run([path(0, { volatility: 0, sharpe: null })]));
     expect(summary).toBe("1 paths, median return 0.0%, 0 round trips");
     expect(tile("Win rate")[0]).toBe("–");
     expect(tile("Chance of a loss")[0]).toBe("0%");
@@ -114,53 +71,43 @@ describe("stats of the paths", () => {
     expect(fact("Average trade")).toBe("–");
   });
 
-  it("finds the worst fall from a peak", () => {
-    // 100 units, equity 1000, 2000, 1500, 3000
-    const path = run([[10, 10, 20, 15, 30]], [[fill(1, 100, 10)]]);
-    results.showResults(path);
-    expect(stats("Max drawdown")[1]).toBe("25.0%");
+  it("shows a dash when there were too few returns", () => {
+    results.showResults(run([path(0, { volatility: null, sharpe: null })]));
+    expect(stats("Volatility")).toEqual(["–", "–", "–", "–"]);
   });
 
-  it("works out sharpe and volatility from the returns", () => {
-    // returns of 0%, 10% and -10%
-    results.showResults(run([[10, 10, 11, 9.9]], [[fill(1, 100, 10)]]));
-    expect(stats("Volatility (per bar)")[1]).toBe("10.0%");
-    expect(stats("Sharpe (per bar)")[1]).toBe("0.00");
+  it("shows the drawdown, fills and time in market", () => {
+    results.showResults(run([path(0, { max_drawdown: 0.25, fills: 3, exposure: 0.25 })]));
+    expect(stats("Max drawdown")[1]).toBe("25.0%");
+    expect(stats("Fills")[1]).toBe("3.0");
+    expect(stats("Time in market")[1]).toBe("25%");
   });
 
   it("annualises when the dates are known", async () => {
     const scale = await import("../../src/scale");
     scale.setBarsPerYear("2020-01-01", "2024-01-01", 1462);
-    results.showResults(run([[10, 10, 11, 9.9]], [[fill(1, 100, 10)]]));
+    results.showResults(run([path(0, { volatility: 0.1 })]));
     expect(stats("Volatility (annualised)")[1]).toBe("191.1%"); // 10% * sqrt(365.25)
   });
 
   it("counts the losing paths", () => {
-    const closes = [[10, 10, 12], [10, 10, 8], [10, 10, 10], [10, 10, 5]];
-    results.showResults(run(closes, closes.map(() => [fill(1, 10, 10)])));
+    results.showResults(run([path(0.2), path(-0.2), path(0), path(-0.5)]));
     // ending at the start is not a loss
     expect(tile("Chance of a loss")).toEqual(["50%", "2 of 4 paths end below start"]);
   });
 
   it("takes the quantiles over all the paths", () => {
-    const closes = [[10, 10, 30], [10, 10, 10], [10, 10, 20]];
-    results.showResults(run(closes, closes.map(() => [fill(1, 10, 10)])));
+    results.showResults(run([path(0.2), path(0), path(0.1)]));
     expect(stats("Total return")).toEqual(["+1.0%", "+10.0%", "+10.0%", "+19.0%"]);
-    expect(fact("Per path")).toBe("1.0");
-  });
-
-  it("handles an account that went below zero", () => {
-    // 200 units at 10 is 1000 of debt
-    results.showResults(run([[10, 10, 4, 4]], [[fill(1, 200, 10)]]));
-    expect(stats("Total return")[1]).toBe("−120.0%");
-    expect(stats("Max drawdown")[1]).toBe("120.0%");
   });
 });
 
 describe("charts", () => {
   const CHARTS = ["#res-equity", "#res-ret-dist", "#res-dd-dist"];
   const sized = () => CHARTS.forEach((id) => setSize(id, 600, 300));
-  const example = () => run([[10, 10, 12], [10, 10, 9]], [[fill(1, 10, 10)], [fill(1, 10, 10)]]);
+  // ends at 1020 and 990
+  const bands = [[1000, 1000, 990], [1000, 1000, 997.5], [1000, 1000, 1005], [1000, 1000, 1012.5], [1000, 1000, 1020]];
+  const example = () => run([path(0.02), path(-0.01)], totals(2, 1, 20, 10), bands);
 
   it("shows the results and hides the empty text", () => {
     results.showResults(example());
@@ -195,8 +142,8 @@ describe("charts", () => {
     const broken = /NaN|Infinity/;
     const runs = [
       example(),
-      run([[10, 10, 10]], [[]]), // nothing moves
-      run([[10, 10]], [[]]),     // shortest path
+      run([path(0, { volatility: 0, sharpe: null })]), // nothing moves
+      run([path(0, { volatility: null, sharpe: null })], totals(), flat(2)), // shortest path
     ];
     for (const r of runs) {
       results.showResults(r);

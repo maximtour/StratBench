@@ -14,6 +14,7 @@ pub struct AppData {
     pub series: Mutex<HashMap<String, Series>>, // ticker -> series
     pub sims: Mutex<Vec<HashMap<String, SimSeries>>>, // sims[path][ticker]
     pub strategy: Mutex<Option<Strategy>>,      // none until imported
+    pub fills: Mutex<Vec<Vec<Fill>>>,           // fills of every path of the last run
 }
 
 // ----------------------- Strategy -----------------------
@@ -420,14 +421,37 @@ pub struct RunResults {
     pub sims: Vec<Vec<Fill>>,         // fills of every simulation
 }
 
-// sent to the ui after a strategy run
+// how one path did
+#[derive(Debug, Clone, Serialize)]
+pub struct PathStats {
+    pub total_return: f64,       // final / start - 1
+    pub max_drawdown: f64,       // worst fall from a peak
+    pub volatility: Option<f64>, // std dev of the returns per bar, none under 2 returns
+    pub sharpe: Option<f64>,     // mean / std dev per bar, none if it never moved
+    pub fills: usize,
+    pub exposure: f64, // share of bars with a position
+}
+
+// profit of every round trip added up
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TradeTotals {
+    pub count: usize,
+    pub wins: usize,     // made money
+    pub gross_win: f64,  // made by the wins
+    pub gross_loss: f64, // lost by the rest, positive
+}
+
+// sent to the ui after a strategy run, small however many paths
 #[derive(Debug, Serialize)]
 pub struct StrategyRun {
     pub map: Vec<String>, // ticker order
     pub starting_capital: f64,
-    pub sims: Vec<Vec<Fill>>,       // fills of every path
-    pub closes: Vec<Vec<Vec<f64>>>, // closes[path][ticker][t]
-    pub run_dir: String,            // where the run was saved
+    pub paths: usize,
+    pub steps: usize,
+    pub bands: Vec<Vec<f64>>, // equity quantiles, bands[quantile][t]
+    pub stats: Vec<PathStats>,
+    pub trades: TradeTotals,
+    pub run_dir: String, // where the run was saved
 }
 
 // ----------------------- Optimisation -----------------------

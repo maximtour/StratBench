@@ -38,9 +38,12 @@ beforeEach(async () => {
       ? { index, total: 3, ticker, prices: [0, -2], series: { kind: "value", rows: [0, -2] } }
       : { index, total: 3, ticker, prices: [100, 90, 110], series: { kind: "ohlc", rows: [bar(100), bar(90), bar(110)] } },
     run_strategy: () => ({
-      map: ["AAA", "TMP"], starting_capital: 1000, run_dir: "runs/1",
-      sims: [[fill(1, 5), fill(2, -5)]], closes: [[[10, 10, 10], [0, 0, 0]]],
+      map: ["AAA", "TMP"], starting_capital: 1000, run_dir: "runs/1", paths: 1, steps: 3,
+      bands: Array.from({ length: 5 }, () => [1000, 1000, 1000]),
+      stats: [{ total_return: 0, max_drawdown: 0, volatility: 0, sharpe: null, fills: 2, exposure: 1 / 3 }],
+      trades: { count: 1, wins: 0, gross_win: 0, gross_loss: 0 },
     }),
+    get_fills: () => [fill(1, 5), fill(2, -5)],
   };
   invoke.mockReset().mockImplementation(async (command: string, args: object) => rust[command](args));
 
@@ -303,6 +306,7 @@ describe("running the strategy", () => {
     await click("#run-btn");
     expect(texts("#trades-ticker option")).toEqual(["AAA"]); // values have no candles
     expect(text("#orders-count")).toBe("2 fills");
+    expect(called("get_fills")).toEqual([{ index: 0 }]); // only the path on screen
     expect(texts("#orders-body tr:first-child td")).toEqual(["1", "Buy", "5", "10.000", "Long 5"]);
     expect(texts("#orders-body tr:last-child td")).toEqual(["2", "Sell", "5", "10.000", "Exit"]);
   });

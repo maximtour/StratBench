@@ -495,3 +495,63 @@ fn monte_carlo_needs_at_least_2_rows() {
     let error = block_on(run_monte_carlo(1, 1, Sampling::default(), app.state())).unwrap_err();
     assert_eq!(error, "Import CSVs with at least 2 rows first");
 }
+
+// ---------- summing up a run ----------
+
+fn fill_at(t: usize, quantity: f64, price: f64) -> Fill {
+    Fill {
+        t,
+        ticker: 0,
+        quantity,
+        price,
+        commission: 0.0,
+    }
+}
+
+// buys 10 at 10 on every path
+fn two_paths() -> (RunResults, Vec<HashMap<String, SimSeries>>) {
+    let results = RunResults {
+        map: vec!["AAA".into()],
+        starting_capital: 1000.0,
+        sims: vec![vec![fill_at(1, 10.0, 10.0)], vec![fill_at(1, 10.0, 10.0)]],
+        ..Default::default()
+    };
+    let sims = vec![
+        sim("AAA", sim_ohlc(&[(10.0, 10.0), (10.0, 10.0), (10.0, 12.0)])),
+        sim("AAA", sim_ohlc(&[(10.0, 10.0), (10.0, 10.0), (10.0, 9.0)])),
+    ];
+    (results, sims)
+}
+
+#[test]
+fn run_summary_has_the_bands_stats_and_trades() {
+    let (results, sims) = two_paths();
+    let (run, fills) = summarise_run(results, &sims, "runs/1".into());
+
+    assert_eq!((run.paths, run.steps, run.run_dir.as_str()), (2, 3, "runs/1"));
+    assert_eq!(run.bands[2], vec![1000.0, 1000.0, 1005.0]); // median of 1020 and 990
+    assert_close(run.stats[0].total_return, 0.02);
+    assert_close(run.stats[1].total_return, -0.01);
+    assert_eq!((run.trades.count, run.trades.wins), (2, 1));
+    assert_eq!(fills.len(), 2); // kept for the trades tab
+}
+
+#[test]
+fn run_summary_sends_no_fills_or_closes() {
+    let (results, sims) = two_paths();
+    let (run, _) = summarise_run(results, &sims, String::new());
+    let json = serde_json::to_value(&run).unwrap();
+    let keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+    assert!(!keys.contains(&"sims") && !keys.contains(&"closes"), "{keys:?}");
+}
+
+#[test]
+fn get_fills_returns_one_path_of_the_last_run() {
+    let app = app();
+    let (results, sims) = two_paths();
+    *app.state::<AppData>().fills.lock().unwrap() = summarise_run(results, &sims, String::new()).1;
+
+    let fills = get_fills(1, app.state()).unwrap();
+    assert_eq!((fills.len(), fills[0].t), (1, 1));
+    assert_eq!(get_fills(2, app.state()).err().unwrap(), "No path 3 in the last run");
+}

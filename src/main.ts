@@ -647,7 +647,7 @@ window.addEventListener("DOMContentLoaded", () => {
       }),
     );
     tradesTicker.disabled = ohlc.length === 0;
-    tradesRandom.disabled = ohlc.length === 0 || run.sims.length === 0;
+    tradesRandom.disabled = ohlc.length === 0 || run.paths === 0;
     if (ohlc.length === 0) {
       setTradesEmpty("This run has no OHLC tickers to chart.");
       return;
@@ -656,8 +656,8 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   async function showRandomTradesPath() {
-    if (!lastRun || lastRun.sims.length === 0) return;
-    await showTradesPath(Math.floor(Math.random() * lastRun.sims.length));
+    if (!lastRun || lastRun.paths === 0) return;
+    await showTradesPath(Math.floor(Math.random() * lastRun.paths));
   }
 
   // show one path with its fills
@@ -669,7 +669,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (path.series.kind !== "ohlc") return;
 
     const bars = path.series.rows.map((b, t) => ({ ...b, time: `t ${t}` }));
-    const fills: Fill[] = lastRun.sims[index].filter((f) => f.ticker === tickerIndex);
+    // rust keeps the fills, only this path comes over
+    const fills = (await invoke<Fill[]>("get_fills", { index })).filter((f) => f.ticker === tickerIndex);
 
     // replay the fills to get the positions
     const held = new Int8Array(bars.length);
@@ -719,7 +720,7 @@ window.addEventListener("DOMContentLoaded", () => {
     tradesPath = index;
     tradesEmpty.hidden = true;
     tradesLayout.hidden = false;
-    setDetail("trades", `Path ${index + 1} of ${lastRun.sims.length.toLocaleString()}`);
+    setDetail("trades", `Path ${index + 1} of ${lastRun.paths.toLocaleString()}`);
   }
 
   // click an order to centre the chart

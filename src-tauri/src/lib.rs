@@ -3,6 +3,7 @@ mod io; // importing and saving files
 pub mod models;
 mod optimisation; // brute-force parameter search
 mod processes; // starts the worker processes
+mod results; // sums up a strategy run
 mod sampling; // picks the days of each path
 mod simulation; // makes the paths and runs strategies
 mod system; // checks the memory
@@ -33,6 +34,7 @@ pub fn run() {
             processes::cancel_run,
             simulation::run_monte_carlo,
             simulation::get_path,
+            simulation::get_fills,
             simulation::run_strategy,
             system::memory_budget,
             walk_forward::run_optimisation,

@@ -16,10 +16,12 @@ use crate::io::{
 use crate::models::{
     Account, AppData, Bar, Context, DataPoint, ExecutionSettings, Fill, Manifest, Order,
     RunResults, Sampling, Series, Side, SimBar, SimPath, SimSeries, Strategy, StrategyRun,
+    TradeTotals,
 };
 use crate::processes::{
     delete_if_cancelled, load_strategy_files, reset_cancel, start_workers, wait_for_workers,
 };
+use crate::results::{equity_bands, path_stats, replay_path};
 use crate::sampling::{check_sampling, sample_days};
 
 // simulate every ticker `num_sims` times, returns sims[path][ticker]
@@ -467,7 +469,7 @@ pub async fn run_strategy(
     let sims = state.sims.lock().unwrap().clone();
 
     // use another thread so the ui doesn't freeze
-    tauri::async_runtime::spawn_blocking(move || {
+    let (run, fills) = tauri::async_runtime::spawn_blocking(move || {
         // paths saved by the generate button
         let sims_path = app_data_dir().join("simulations.msgpack");
         let processes = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -475,23 +477,52 @@ pub async fn run_strategy(
         let mut report = progress_reporter(app);
         let run_dir = run_simulations(&sims_path, &strategy, processes, &mut report)?;
         let results: RunResults = load_msgpack(&run_dir.join("results.msgpack"))?;
-
-        // closes of every path, to value positions
-        let closes = sims
-            .iter()
-            .map(|sim| results.map.iter().map(|t| sim[t].levels()).collect())
-            .collect();
-
-        Ok(StrategyRun {
-            map: results.map,
-            starting_capital: results.starting_capital,
-            sims: results.sims,
-            closes,
-            run_dir: run_dir.display().to_string(),
-        })
+        Ok::<_, String>(summarise_run(results, &sims, run_dir.display().to_string()))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+
+    // the trades tab asks for one path at a time
+    *state.fills.lock().unwrap() = fills;
+    Ok(run)
+}
+
+// replay every path, only the summary goes to the ui
+pub fn summarise_run(
+    results: RunResults,
+    sims: &[HashMap<String, SimSeries>],
+    run_dir: String,
+) -> (StrategyRun, Vec<Vec<Fill>>) {
+    let start = results.starting_capital;
+    let mut trades = TradeTotals::default();
+    let mut equity = Vec::with_capacity(results.sims.len());
+    let mut stats = Vec::with_capacity(results.sims.len());
+    for (fills, sim) in results.sims.iter().zip(sims) {
+        // closes value the positions
+        let closes: Vec<Vec<f64>> = results.map.iter().map(|t| sim[t].levels()).collect();
+        let (curve, exposure) = replay_path(fills, &closes, start, &mut trades);
+        stats.push(path_stats(&curve, start, fills.len(), exposure));
+        equity.push(curve);
+    }
+
+    let run = StrategyRun {
+        steps: equity.first().map_or(0, Vec::len),
+        bands: equity_bands(&equity),
+        paths: results.sims.len(),
+        map: results.map,
+        starting_capital: start,
+        stats,
+        trades,
+        run_dir,
+    };
+    (run, results.sims)
+}
+
+// fills of one path of the last run
+#[tauri::command]
+pub fn get_fills(index: usize, state: State<'_, AppData>) -> Result<Vec<Fill>, String> {
+    let fills = state.fills.lock().unwrap();
+    fills.get(index).cloned().ok_or_else(|| format!("No path {} in the last run", index + 1))
 }
 
 // called by the generate button
