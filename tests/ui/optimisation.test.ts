@@ -246,12 +246,31 @@ describe("gradient descent", () => {
     expect($("#opt-gradient").hidden).toBe(true);
   });
 
-  it("never counts more than every combination", () => {
-    expect(text("#opt-variants")).toBe("Up to 5");
+  it("hides the ranges and shows where each param starts", () => {
+    load(["a", "int", 10], ["b", "bool", true]);
+    tick(0);
+    expect(row(0).querySelectorAll("input[type=number]")).toHaveLength(0);
+    expect(row(1).querySelector(".opt-both")).toBeNull();
+    expect(count(0)).toBe("starts at 10");
+    expect(count(1)).toBe("fixed at true");
+    expect([...document.querySelectorAll<HTMLElement>(".opt-range-col")].every((th) => th.hidden)).toBe(true);
+    expect(text("#opt-count-head")).toBe("Start");
+
+    // back to brute force
+    $("#opt-method-brute").click();
+    expect(range(0)).toEqual([4, 16, 3]);
+    expect(text("#opt-count-head")).toBe("Values");
+  });
+
+  it("ignores bad ranges", () => {
+    $("#opt-method-brute").click();
+    setRange(0, "5", "1", "1");
+    expect(text("#opt-blocked")).toBe("Fix the highlighted ranges.");
+    $("#opt-method-gradient").click();
+    expect(text("#opt-blocked")).toBe("");
   });
 
   it("counts the points it can test", () => {
-    setRange(0, "1", "100000", "1");
     enter("#opt-iterations", "10");
     enter("#opt-points", "2");
     // 2 starts, each 1 + 10 * (2 neighbours + 1 step)
@@ -259,9 +278,9 @@ describe("gradient descent", () => {
   });
 
   it.each([
-    ["#opt-alpha", ["", "0", "-0.1", "1.1"], "Alpha must be above 0 and at most 1."],
     ["#opt-iterations", ["", "0", "2.5"], "Max iterations must be a whole number of 1 or more."],
     ["#opt-points", ["", "0", "2.5"], "Starting points must be a whole number of 1 or more."],
+    ["#opt-refinements", ["", "-1", "1.5", "11"], "Refinements must be a whole number from 0 to 10."],
   ])("checks %s", (id, bad, message) => {
     for (const value of bad) {
       enter(id, value);
@@ -269,14 +288,9 @@ describe("gradient descent", () => {
     }
   });
 
-  it("allows an alpha of 1", () => {
-    enter("#opt-alpha", "1");
+  it("allows no refinements", () => {
+    enter("#opt-refinements", "0");
     expect(text("#opt-blocked")).toBe("");
-  });
-
-  it("needs a param with more than one value", () => {
-    setRange(0, "5", "5", "1");
-    expect(text("#opt-blocked")).toBe("Give at least one parameter 2 or more values.");
   });
 });
 
@@ -337,13 +351,14 @@ describe("running", () => {
     runWithProgress.mockResolvedValue(found);
     $("#opt-method-gradient").click();
     enter("#opt-target", "loss_rate", "change");
-    enter("#opt-alpha", "0.2");
+    enter("#opt-refinements", "2");
     button().click();
     await settle();
     const [, unit, command, args] = runWithProgress.mock.lastCall!;
     expect([unit, command]).toEqual(["steps", "run_optimisation"]);
     expect(args.settings.target).toBe("loss_rate");
-    expect(args.settings.gradient).toEqual({ alpha: 0.2, max_iterations: 20, points: 32 });
+    expect(args.settings.gradient).toEqual({ max_iterations: 20, points: 32, refinements: 2 });
+    expect(args.ranges).toEqual({ params: { a: {} } }); // starts at the properties value
     expect($<HTMLSelectElement>("#heat-metric").value).toBe("loss_rate");
   });
 

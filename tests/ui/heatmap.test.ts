@@ -104,32 +104,61 @@ describe("walk forward", () => {
     })),
     run_dir: "",
   }) as unknown as SearchRun;
-  const rows = () => [...document.querySelectorAll<HTMLElement>("#walk-body tr")];
-  const row = (i: number) => [...rows()[i].children].map((td) => td.textContent);
+  // label and value of each row of the i
+  const details = () => {
+    $("#walk-info").dispatchEvent(new Event("pointerenter"));
+    return [...document.querySelectorAll("#walk-tip .res-tip-row")].map((r) => [
+      r.firstChild!.textContent, r.querySelector("b")!.textContent,
+    ]);
+  };
 
   it("shows how the best params did on the next window", () => {
     heatmap.showWalkForward(walk(), {}, "median_equity");
-    expect(row(0)).toEqual(["1", "a 10", "5", "3", "2024-01-01 to 2024-01-28", "2024-02-01 to 2024-02-28"]);
-    expect(row(1)).toEqual(["2", "a 2", "4", "1", "2024-02-01 to 2024-02-28", "2024-03-01 to 2024-03-28"]);
-    expect($("#walk-test").title).toContain("Median final equity");
+    expect(details()).toEqual([
+      ["Best parameters", "a 2"], ["Fit", "4"], ["Test", "1"],
+      ["Fitted on", "2024-02-01 to 2024-02-28"], ["Tested on", "2024-03-01 to 2024-03-28"],
+    ]);
+    expect(text("#walk-tip .res-tip-title")).toBe("Window 2");
+    expect(text("#walk-tip p")).toContain("median final equity");
+
+    enter("#walk-select", "0", "change");
+    expect(details()[0]).toEqual(["Best parameters", "a 10"]);
+    $("#walk-info").dispatchEvent(new Event("pointerleave"));
+    expect($("#walk-tip").hidden).toBe(true);
   });
 
   it("shows a dash for a missing value", () => {
     heatmap.showWalkForward(walk(), {}, "median_sharpe");
-    expect(row(1)[3]).toBe("–");
+    expect(details()[2]).toEqual(["Test", "–"]);
   });
 
   it("starts on the newest window and opens the others", () => {
     heatmap.showWalkForward(walk(), {}, "median_equity");
+    expect(texts("#walk-select option")).toEqual(["Median results", "Window 1", "Window 2"]);
+    expect($<HTMLSelectElement>("#walk-select").value).toBe("1");
     expect(ranking()).toEqual(["2", "7"]);
-    expect(rows()[1].classList.contains("active")).toBe(true);
 
-    rows()[0].click();
+    enter("#walk-select", "0", "change");
     expect(ranking()).toEqual(["10", "7"]);
-    expect(rows().map((r) => r.classList.contains("active"))).toEqual([true, false]);
+  });
 
-    press(rows()[1], "Enter");
-    expect(ranking()).toEqual(["2", "7"]);
+  it("takes the median of each cell over the windows that tested it", () => {
+    heatmap.showWalkForward(walk(), {}, "median_equity");
+    enter("#walk-select", "median", "change");
+    expect(ranking()).toEqual(["10", "2", "7"]);
+    expect(texts("#rank-body tr td:nth-child(2)")).toEqual(["5", "4", "0"]);
+
+    expect(details()).toEqual([
+      ["Fit", "5"], ["Test", "2"], // 4.5 and 2 rounded
+      ["Fitted on", "2024-01-01 to 2024-02-28"], ["Tested on", "2024-02-01 to 2024-03-28"],
+    ]);
+    expect(text("#walk-tip .res-tip-title")).toBe("Median of 2 windows");
+  });
+
+  it("is missing when half the windows have no value", () => {
+    heatmap.showWalkForward(walk(), {}, "median_sharpe");
+    enter("#walk-select", "median", "change");
+    expect(details()[1]).toEqual(["Test", "–"]); // 3 and null
   });
 });
 

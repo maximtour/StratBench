@@ -614,50 +614,172 @@ function fillMetricSelects() {
   }
 }
 
+// ---------- median of the windows ----------
+
+const MEDIAN = "median"; // dropdown value
+
+function median(xs: number[]): number {
+  const sorted = [...xs].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+// null if half or more are missing, same as models.rs
+function medianOrNull(xs: (number | null)[]): number | null {
+  const known = xs.filter((x): x is number => x !== null);
+  return known.length * 2 > xs.length ? median(known) : null;
+}
+
+function medianResult(results: VariantResult[]): VariantResult {
+  const keys = Object.keys(results[0]) as (keyof VariantResult)[];
+  return Object.fromEntries(keys.map((k) => [k, medianOrNull(results.map((r) => r[k]))])) as VariantResult;
+}
+
+// every result with the keys to reach it
+function leaves(node: ResultNode, depth: number, path: string[], out: [string[], VariantResult][]) {
+  if (path.length === depth) {
+    out.push([path, node as VariantResult]);
+    return;
+  }
+  for (const [text, child] of Object.entries(node as { [value: string]: ResultNode })) {
+    leaves(child, depth, [...path, text], out);
+  }
+}
+
+// median of each variant over the windows that tested it
+function medianSearch(windows: WalkWindow[]): Search {
+  const params = windows[0].search.params;
+  const found = new Map<string, { path: string[]; results: VariantResult[] }>();
+  for (const w of windows) {
+    const out: [string[], VariantResult][] = [];
+    leaves(w.search.results, params.length, [], out);
+    for (const [path, result] of out) {
+      const key = path.join("|");
+      if (!found.has(key)) found.set(key, { path, results: [] });
+      found.get(key)!.results.push(result);
+    }
+  }
+
+  if (params.length === 0) return { params, results: medianResult([...found.values()][0].results) };
+
+  // build the tree back
+  type Tree = { [value: string]: ResultNode };
+  const results: Tree = {};
+  for (const { path, results: list } of found.values()) {
+    let node = results;
+    for (const text of path.slice(0, -1)) node = (node[text] ??= {}) as Tree;
+    node[path[path.length - 1]] = medianResult(list);
+  }
+  return { params, results };
+}
+
 // ---------- walk forward ----------
 
-function walkRow(w: WalkWindow, number: number, metric: Metric): HTMLElement {
-  const row = document.createElement("tr");
-  row.tabIndex = 0;
+let walk: { run: SearchRun; params: Record<string, unknown>; metric: Metric; median: Search } | null = null;
 
+const span = (times: [string, string]) => times.map(shortTime).join(" to ");
+
+// what the i shows
+function walkDetails(choice: string): { title: string; rows: [string, string][] } {
+  const { run, metric } = walk!;
   const value = (result: VariantResult) => formatMetric(metric, { values: [], result });
-  const texts = [
-    String(number),
-    w.search.params.map((name) => `${name} ${w.best[name]}`).join(", "),
-    value(w.fit_result),
-    value(w.test_result),
-    w.fit.map(shortTime).join(" to "),
-    w.test.map(shortTime).join(" to "),
-  ];
-  for (const text of texts) {
-    const td = document.createElement("td");
-    td.textContent = text;
-    row.append(td);
+
+  if (choice === MEDIAN) {
+    const ws = run.windows;
+    const last = ws[ws.length - 1];
+    return {
+      title: `Median of ${ws.length} window${ws.length === 1 ? "" : "s"}`,
+      rows: [
+        ["Fit", value(medianResult(ws.map((w) => w.fit_result)))],
+        ["Test", value(medianResult(ws.map((w) => w.test_result)))],
+        ["Fitted on", span([ws[0].fit[0], last.fit[1]])],
+        ["Tested on", span([ws[0].test[0], last.test[1]])],
+      ],
+    };
   }
-  return row;
+
+  const w = run.windows[Number(choice)];
+  return {
+    title: `Window ${Number(choice) + 1}`,
+    rows: [
+      ["Best parameters", w.search.params.map((name) => `${name} ${w.best[name]}`).join(", ") || "–"],
+      ["Fit", value(w.fit_result)],
+      ["Test", value(w.test_result)],
+      ["Fitted on", span(w.fit)],
+      ["Tested on", span(w.test)],
+    ],
+  };
+}
+
+// show the details under the i
+function showWalkTip() {
+  if (!walk) return;
+  const { title, rows } = walkDetails($<HTMLSelectElement>("#walk-select").value);
+  const head = document.createElement("div");
+  head.className = "res-tip-title";
+  head.textContent = title;
+  const lines = rows.map(([label, text]) => {
+    const row = document.createElement("div");
+    row.className = "res-tip-row";
+    const value = document.createElement("b");
+    value.textContent = text;
+    row.append(label, value);
+    return row;
+  });
+  const note = document.createElement("p");
+  note.textContent = `Fit and test are the ${walk.metric.label.toLowerCase()} of the best parameters.`;
+
+  const tip = $("#walk-tip");
+  tip.replaceChildren(head, ...lines, note);
+  tip.hidden = false;
+
+  // below the i, inside the window
+  const box = $("#walk-info").getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - tip.offsetWidth - 8))}px`;
+  tip.style.top = `${box.bottom + 6}px`;
+}
+
+const hideWalkTip = () => ($("#walk-tip").hidden = true);
+
+// open a window or the median
+function showWindow(choice: string) {
+  const { run, params, metric, median } = walk!;
+  const search = choice === MEDIAN ? median : run.windows[Number(choice)].search;
+  showSearchResults(search, params, metric.key);
+}
+
+function initWalk() {
+  const select = $<HTMLSelectElement>("#walk-select");
+  select.addEventListener("change", () => {
+    hideWalkTip();
+    showWindow(select.value);
+  });
+
+  const info = $("#walk-info");
+  info.addEventListener("pointerenter", showWalkTip);
+  info.addEventListener("pointerleave", hideWalkTip);
+  info.addEventListener("focus", showWalkTip);
+  info.addEventListener("blur", hideWalkTip);
+  info.addEventListener("click", showWalkTip);
+  info.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideWalkTip();
+  });
 }
 
 // ---------- public api ----------
 
-// list every window, start on the newest one
+// list every window and the median, start on the newest window
 export function showWalkForward(run: SearchRun, params: Record<string, unknown>, target: string) {
   const metric = METRICS.find((m) => m.key === target)!;
-  $("#walk-fit").title = `${metric.label} on the window it was fitted on`;
-  $("#walk-test").title = `${metric.label} on the next window`;
+  walk = { run, params, metric, median: medianSearch(run.windows) };
 
-  const rows = run.windows.map((w, i) => walkRow(w, i + 1, metric));
-  const show = (i: number) => {
-    rows.forEach((row, k) => row.classList.toggle("active", k === i));
-    showSearchResults(run.windows[i].search, params, target);
-  };
-  rows.forEach((row, i) => {
-    row.addEventListener("click", () => show(i));
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") show(i);
-    });
-  });
-  $("#walk-body").replaceChildren(...rows);
-  show(rows.length - 1);
+  const options: [string, string][] = [
+    [MEDIAN, "Median results"],
+    ...run.windows.map((_, i): [string, string] => [String(i), `Window ${i + 1}`]),
+  ];
+  fillSelect($("#walk-select"), options, String(run.windows.length - 1));
+  hideWalkTip();
+  showWindow(String(run.windows.length - 1));
 }
 
 // show a search, returns the variant count
@@ -712,7 +834,9 @@ export function showSearchResults(
 export function clearSearchResults() {
   variants = [];
   selected = null;
+  walk = null;
   hideTip();
+  hideWalkTip();
   $("#opt-empty").hidden = false;
   $("#opt-layout").hidden = true;
 }
@@ -720,6 +844,7 @@ export function clearSearchResults() {
 export function initHeatmap() {
   fillMetricSelects();
   initGrid();
+  initWalk();
   $("#heat-metric").addEventListener("change", drawHeatmap);
   $("#rank-metric").addEventListener("change", drawList);
 

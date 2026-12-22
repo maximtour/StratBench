@@ -4,38 +4,44 @@ use crate::tests_common::{
 };
 use std::collections::HashSet;
 
-fn settings(alpha: f64, max_iterations: usize) -> GradientSettings {
+fn settings(max_iterations: usize) -> GradientSettings {
     GradientSettings {
-        alpha,
         max_iterations,
         points: 1,
+        refinements: 0,
     }
 }
 
-// whole numbers from 0, one list per param
-fn axes(sizes: &[i64]) -> Vec<Vec<toml::Value>> {
-    let values = |&size: &i64| (0..size).map(toml::Value::Integer).collect();
-    sizes.iter().map(values).collect()
+// a param with no bounds
+fn int_axis(name: &str, start: f64, step: f64) -> SearchAxis {
+    SearchAxis {
+        name: name.to_string(),
+        kind: ParamKind::Int,
+        start,
+        step,
+        finest: 1.0,
+        low: f64::NEG_INFINITY,
+        high: f64::INFINITY,
+    }
 }
 
-fn job(sizes: &[i64], alpha: f64, max_iterations: usize) -> GradientJob {
+fn job(axes: Vec<SearchAxis>, max_iterations: usize) -> GradientJob {
     GradientJob {
         target: Target::MedianEquity,
-        settings: settings(alpha, max_iterations),
+        settings: settings(max_iterations),
         params: toml::from_str("fixed = 5").unwrap(),
-        names: (0..sizes.len()).map(|i| format!("p{i}")).collect(),
-        axes: axes(sizes),
-        starts: vec![vec![0; sizes.len()]],
+        starts: vec![axes.iter().map(|a| a.start).collect()],
+        axes,
         sim_count: 1,
     }
 }
 
 // descend and return the points it tested, in order
-fn tested_points(job: &GradientJob, start: &[usize], error: fn(&[usize]) -> f64) -> Vec<Vec<usize>> {
+fn tested_points(job: &GradientJob, error: fn(&[f64]) -> f64) -> Vec<Vec<f64>> {
     let mut tested = Vec::new();
     descend(
         job,
-        start,
+        &job.starts[0],
         &mut |point| {
             tested.push(point.to_vec());
             Ok(error(point))
@@ -59,159 +65,250 @@ fn result() -> VariantResult {
     }
 }
 
-// ---------- create_job ----------
+// ---------- setting up ----------
 
 #[test]
-fn job_only_searches_params_with_several_values() {
-    let defaults = toml::from_str("a = 1\nb = 2.0\nc = \"x\"").unwrap();
-    let params = toml::from_str(
-        "[a]\nrange = { min = 1, max = 3, step = 1 }\n[b]\nrange = { min = 7, max = 7, step = 1 }",
-    )
-    .unwrap();
+fn whole_numbers_start_with_a_quarter_and_stay_positive() {
+    let axis = search_axis("a", &toml::Value::Integer(10), 3).unwrap();
+    assert_eq!((axis.kind, axis.start, axis.step, axis.finest), (ParamKind::Int, 10.0, 3.0, 1.0));
+    assert_eq!((axis.low, axis.high), (1.0, f64::INFINITY));
 
-    let job = create_job(&defaults, &StrategyParameters { params }, Target::MedianEquity, &settings(0.1, 5), 9).unwrap();
+    // negative ones stay negative
+    let axis = search_axis("a", &toml::Value::Integer(-8), 3).unwrap();
+    assert_eq!((axis.step, axis.low, axis.high), (2.0, f64::NEG_INFINITY, -1.0));
+}
 
-    assert_eq!(job.names, vec!["a"]);
-    assert_eq!(job.axes[0].len(), 3);
-    assert_eq!(job.params["b"], toml::Value::Float(7.0)); // fixed at its one value
+#[test]
+fn decimals_halve_their_first_step_for_each_refinement() {
+    let axis = search_axis("a", &toml::Value::Float(0.37), 2).unwrap();
+    assert_close(axis.step, 0.09); // a quarter, one digit
+    assert_close(axis.finest, 0.0225);
+    assert_close(axis.low, 0.01); // smallest value above 0 it can reach
+
+    // zero can go either way
+    let axis = search_axis("a", &toml::Value::Float(0.0), 0).unwrap();
+    assert_eq!((axis.step, axis.low, axis.high), (0.1, f64::NEG_INFINITY, f64::INFINITY));
+}
+
+#[test]
+fn bools_flip_and_text_is_not_searched() {
+    let axis = search_axis("a", &toml::Value::Boolean(true), 3).unwrap();
+    assert_eq!((axis.start, axis.step, axis.low, axis.high), (1.0, 1.0, 0.0, 1.0));
+    assert!(search_axis("a", &toml::Value::String("x".into()), 3).is_none());
+}
+
+#[test]
+fn job_starts_at_the_properties_values() {
+    let defaults = toml::from_str("a = 10\nb = 0.5\nc = \"x\"").unwrap();
+    let params = toml::from_str("[a]\n[b]").unwrap();
+    let mut settings = settings(5);
+    settings.points = 4;
+
+    let job = create_job(&defaults, &StrategyParameters { params }, Target::MedianEquity, &settings, 9).unwrap();
+
+    let names: Vec<&str> = job.axes.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, vec!["a", "b"]);
+    assert_eq!(job.starts.len(), 4);
+    assert_eq!(job.starts[0], vec![10.0, 0.5]);
     assert_eq!(job.params["c"].as_str(), Some("x"));
     assert_eq!(job.sim_count, 9);
 }
 
-// ---------- starting points ----------
+#[test]
+fn job_needs_numbers_it_knows() {
+    let defaults: toml::Table = toml::from_str("c = \"x\"").unwrap();
+    let make = |params: &str| {
+        let params = toml::from_str(params).unwrap();
+        create_job(&defaults, &StrategyParameters { params }, Target::MedianEquity, &settings(5), 1).unwrap_err()
+    };
+
+    assert!(make("[c]").contains("must be a number"));
+    assert!(make("[z]").contains("Unknown parameter z"));
+    assert!(make("").contains("Tick at least one"));
+}
+
+// ---------- points ----------
 
 #[test]
-fn starts_are_different_and_in_range() {
-    let starts = pick_starts(&axes(&[3, 4, 5]), 40).unwrap();
+fn points_snap_to_whole_finest_steps_from_the_start() {
+    let mut axis = int_axis("a", 10.0, 3.0);
+    axis.low = 1.0;
+    assert_eq!(snap(&axis, 12.6), 13.0);
+    assert_eq!(snap(&axis, -40.0), 1.0); // never below
 
-    let unique: HashSet<_> = starts.iter().collect();
-    assert_eq!(unique.len(), 40);
-    assert!(starts.iter().all(|s| s[0] < 3 && s[1] < 4 && s[2] < 5));
+    let axis = search_axis("b", &toml::Value::Float(0.37), 2).unwrap();
+    assert_close(snap(&axis, 0.38), 0.37); // closer to the start
+    assert_close(snap(&axis, 0.385), 0.3925);
 }
 
 #[test]
-fn asking_for_too_many_starts_gives_every_combination() {
-    let starts = pick_starts(&axes(&[2, 3]), 1000).unwrap();
-    let unique: HashSet<_> = starts.into_iter().collect();
-    assert_eq!(unique.len(), 6);
+fn random_starts_stay_in_bounds_and_on_the_grid() {
+    let axes = vec![
+        search_axis("a", &toml::Value::Integer(10), 0).unwrap(),
+        search_axis("b", &toml::Value::Boolean(false), 0).unwrap(),
+    ];
+    let starts = pick_starts(&axes, 200);
+
+    assert_eq!(starts.len(), 200);
+    assert_eq!(starts[0], vec![10.0, 0.0]);
+    assert!(starts.iter().all(|s| s[0] >= 1.0 && s[0] <= 22.0 && s[0].fract() == 0.0));
+    assert!(starts.iter().all(|s| s[1] == 0.0 || s[1] == 1.0));
+    assert!(starts.iter().any(|s| s[0] != 10.0)); // not all the same
 }
 
 #[test]
-fn too_many_combinations_is_an_error() {
-    // 2^70 doesn't fit in 64 bits
-    let error = pick_starts(&axes(&[2; 70]), 1).unwrap_err();
-    assert!(error.contains("Too many combinations"), "{error}");
+fn params_at_a_point_use_the_kind_of_each_param() {
+    let mut axes = vec![int_axis("a", 0.0, 1.0), int_axis("b", 0.0, 1.0), int_axis("c", 0.0, 1.0)];
+    axes[1].kind = ParamKind::Float;
+    axes[2].kind = ParamKind::Bool;
+    let params = params_at(&job(axes, 1), &[2.0, 0.25, 1.0]);
+
+    assert_eq!(params["a"].as_integer(), Some(2));
+    assert_eq!(params["b"].as_float(), Some(0.25));
+    assert_eq!(params["c"].as_bool(), Some(true));
+    assert_eq!(params["fixed"].as_integer(), Some(5));
+}
+
+// ---------- step sizes ----------
+
+#[test]
+fn steps_halve_down_to_the_finest() {
+    let mut axes = vec![int_axis("a", 0.0, 5.0), int_axis("b", 0.0, 1.0), int_axis("c", 0.0, 1.0)];
+    axes[1].kind = ParamKind::Float;
+    axes[1].finest = 0.25;
+    axes[2].kind = ParamKind::Bool;
+    let job = job(axes, 1);
+    let mut steps = vec![5.0, 1.0, 1.0];
+
+    assert!(shrink(&job, &mut steps));
+    assert_eq!(steps, vec![3.0, 0.5, 1.0]); // whole numbers stay whole
+    assert!(shrink(&job, &mut steps));
+    assert!(shrink(&job, &mut steps));
+    assert_eq!(steps, vec![1.0, 0.25, 1.0]);
+    assert!(!shrink(&job, &mut steps));
+
+    grow(&job, &mut steps);
+    assert_eq!(steps, vec![2.0, 0.5, 1.0]); // bools always flip
 }
 
 // ---------- slopes ----------
 
 #[test]
 fn slope_points_to_the_better_side() {
-    let job = job(&[11], 0.1, 1);
-    let mut up_is_better = |p: &[usize]| Ok(-(p[0] as f64));
-    let mut down_is_better = |p: &[usize]| Ok(p[0] as f64);
+    let job = job(vec![int_axis("a", 5.0, 1.0)], 1);
+    let mut up_is_better = |p: &[f64]| Ok(-p[0]);
+    let mut down_is_better = |p: &[f64]| Ok(p[0]);
 
-    // scaled to the whole range
-    assert_eq!(find_slopes(&job, &[5], -5.0, &mut up_is_better).unwrap(), vec![-10.0]);
-    assert_eq!(find_slopes(&job, &[5], 5.0, &mut down_is_better).unwrap(), vec![10.0]);
+    assert_eq!(find_slopes(&job, &[5.0], &[2.0], -5.0, &mut up_is_better).unwrap(), vec![-2.0]);
+    assert_eq!(find_slopes(&job, &[5.0], &[2.0], 5.0, &mut down_is_better).unwrap(), vec![2.0]);
 }
 
 #[test]
 fn slope_is_zero_at_the_bottom() {
-    let job = job(&[11], 0.1, 1);
-    let mut valley = |p: &[usize]| Ok((p[0] as f64 - 5.0).powi(2));
-    assert_eq!(find_slopes(&job, &[5], 0.0, &mut valley).unwrap(), vec![0.0]);
+    let job = job(vec![int_axis("a", 5.0, 1.0)], 1);
+    let mut valley = |p: &[f64]| Ok((p[0] - 5.0).powi(2));
+    assert_eq!(find_slopes(&job, &[5.0], &[1.0], 0.0, &mut valley).unwrap(), vec![0.0]);
 }
 
 #[test]
-fn slope_takes_the_side_that_drops_the_most() {
-    let job = job(&[3], 0.1, 1);
-    let errors = [1.0, 5.0, 4.0];
-    let mut error_at = |p: &[usize]| Ok(errors[p[0]]);
-    // down drops by 4, up only by 1
-    assert_eq!(find_slopes(&job, &[1], 5.0, &mut error_at).unwrap(), vec![8.0]);
-}
-
-#[test]
-fn slopes_never_test_outside_the_range() {
-    let job = job(&[3, 3], 0.1, 1);
+fn slopes_never_test_past_the_bounds() {
+    let mut axis = int_axis("a", 1.0, 1.0);
+    axis.low = 1.0;
+    let job = job(vec![axis], 1);
     let mut tested = Vec::new();
-    let mut error_at = |p: &[usize]| {
+    let mut error_at = |p: &[f64]| {
         tested.push(p.to_vec());
         Ok(0.0)
     };
 
-    find_slopes(&job, &[0, 2], 0.0, &mut error_at).unwrap();
+    find_slopes(&job, &[1.0], &[4.0], 0.0, &mut error_at).unwrap();
 
-    assert_eq!(tested, vec![vec![1, 2], vec![0, 1]]);
+    assert_eq!(tested, vec![vec![5.0]]);
 }
 
-// ---------- steps ----------
+// ---------- moving ----------
 
 #[test]
 fn flat_slopes_take_no_step() {
-    assert_eq!(take_step(&job(&[5, 5], 0.1, 1), &[2, 2], &[0.0, 0.0], 0.1), None);
+    let job = job(vec![int_axis("a", 0.0, 1.0)], 1);
+    assert_eq!(take_step(&job, &[2.0], &[1.0], &[0.0], false), None);
 }
 
 #[test]
-fn the_steepest_param_moves_by_alpha_and_the_rest_by_less() {
-    let job = job(&[101, 101], 0.1, 1);
-    let next = take_step(&job, &[50, 50], &[-4.0, 2.0], 0.1).unwrap();
-    assert_eq!(next, vec![60, 45]);
-}
+fn the_steepest_param_moves_a_whole_step_and_the_rest_by_less() {
+    let job = job(vec![int_axis("a", 0.0, 1.0), int_axis("b", 0.0, 1.0)], 1);
+    let next = take_step(&job, &[50.0, 50.0], &[10.0, 10.0], &[-4.0, 2.0], false).unwrap();
+    assert_eq!(next, vec![60.0, 45.0]);
 
-#[test]
-fn a_tiny_alpha_still_moves_one_step() {
-    let job = job(&[5], 0.1, 1);
-    assert_eq!(take_step(&job, &[2], &[1.0], 1e-9).unwrap(), vec![1]);
-    assert_eq!(take_step(&job, &[2], &[-1.0], 1e-9).unwrap(), vec![3]);
-}
-
-#[test]
-fn a_big_alpha_stays_in_range() {
-    let job = job(&[5], 0.1, 1);
-    assert_eq!(take_step(&job, &[2], &[1.0], 10.0).unwrap(), vec![0]);
-    assert_eq!(take_step(&job, &[2], &[-1.0], 10.0).unwrap(), vec![4]);
+    // just the best neighbour
+    let next = take_step(&job, &[50.0, 50.0], &[10.0, 10.0], &[-4.0, 2.0], true).unwrap();
+    assert_eq!(next, vec![60.0, 50.0]);
 }
 
 // ---------- descending ----------
 
 #[test]
-fn descends_to_the_bottom_of_a_bowl() {
-    let bowl = |p: &[usize]| (p[0] as f64 - 15.0).powi(2) + (p[1] as f64 - 4.0).powi(2);
-    for start in [[0, 0], [20, 20], [0, 20], [15, 4]] {
-        let tested = tested_points(&job(&[21, 21], 0.2, 100), &start, bowl);
-        assert!(tested.contains(&vec![15, 4]), "from {start:?}");
-    }
+fn finds_a_bottom_far_past_the_first_step() {
+    // starts at 10 with steps of 3, the best is at 200
+    let job = job(vec![int_axis("a", 10.0, 3.0)], 100);
+    let tested = tested_points(&job, |p| (p[0] - 200.0).powi(2));
+    assert!(tested.contains(&vec![200.0]));
+}
+
+#[test]
+fn finds_the_bottom_of_a_bowl_in_two_params() {
+    let job = job(vec![int_axis("a", 0.0, 2.0), int_axis("b", 40.0, 2.0)], 100);
+    let tested = tested_points(&job, |p| (p[0] - 15.0).powi(2) + (p[1] - 4.0).powi(2));
+    assert!(tested.contains(&vec![15.0, 4.0]));
+}
+
+#[test]
+fn zooms_in_on_a_decimal_bottom() {
+    let axis = search_axis("a", &toml::Value::Float(1.0), 5).unwrap();
+    let finest = axis.finest;
+    let job = job(vec![axis], 100);
+
+    let tested = tested_points(&job, |p| (p[0] - 0.4321).powi(2));
+    let closest = tested.iter().map(|p| (p[0] - 0.4321).abs()).fold(f64::MAX, f64::min);
+    assert!(closest <= finest / 2.0, "{closest}");
+}
+
+#[test]
+fn keeps_its_sign() {
+    let axis = search_axis("a", &toml::Value::Integer(2), 0).unwrap();
+    let tested = tested_points(&job(vec![axis], 50), |p| (p[0] + 50.0).powi(2));
+    assert!(tested.iter().all(|p| p[0] >= 1.0));
+    assert!(tested.contains(&vec![1.0]));
 }
 
 #[test]
 fn a_flat_error_stops_after_the_neighbours() {
-    let tested = tested_points(&job(&[21], 0.2, 100), &[10], |_| 1.0);
-    assert_eq!(tested, vec![vec![10], vec![9], vec![11]]);
+    let tested = tested_points(&job(vec![int_axis("a", 10.0, 1.0)], 100), |_| 1.0);
+    assert_eq!(tested, vec![vec![10.0], vec![9.0], vec![11.0]]);
 }
 
 #[test]
 fn never_runs_more_than_the_max_iterations() {
-    let job = job(&[1000], 0.001, 3);
+    let job = job(vec![int_axis("a", 0.0, 1.0)], 3);
     let mut iterations = Vec::new();
 
-    let mut error_at = |p: &[usize]| Ok(-(p[0] as f64));
-    descend(&job, &[0], &mut error_at, &mut |i| iterations.push(i)).unwrap();
+    let mut error_at = |p: &[f64]| Ok(-p[0]);
+    descend(&job, &[0.0], &mut error_at, &mut |i| iterations.push(i)).unwrap();
 
     assert_eq!(iterations, vec![0, 1, 2]);
 }
 
 #[test]
 fn zero_iterations_only_tests_the_start() {
-    let tested = tested_points(&job(&[5], 0.1, 0), &[3], |_| 1.0);
-    assert_eq!(tested, vec![vec![3]]);
+    let tested = tested_points(&job(vec![int_axis("a", 3.0, 1.0)], 0), |_| 1.0);
+    assert_eq!(tested, vec![vec![3.0]]);
 }
 
 #[test]
 fn an_error_of_the_strategy_stops_the_search() {
-    let mut error_at = |_: &[usize]| Err(pyo3::exceptions::PyValueError::new_err("broken"));
-    assert!(descend(&job(&[5], 0.1, 5), &[0], &mut error_at, &mut |_| {}).is_err());
+    let mut error_at = |_: &[f64]| Err(pyo3::exceptions::PyValueError::new_err("broken"));
+    let job = job(vec![int_axis("a", 0.0, 1.0)], 5);
+    assert!(descend(&job, &[0.0], &mut error_at, &mut |_| {}).is_err());
 }
 
 // ---------- target ----------
@@ -245,15 +342,6 @@ fn results_we_cannot_compare_are_the_worst() {
     }
 }
 
-#[test]
-fn params_at_a_point_use_the_values_of_the_axes() {
-    let params = params_at(&job(&[3, 5], 0.1, 1), &[2, 4]);
-
-    assert_eq!(params["p0"].as_integer(), Some(2));
-    assert_eq!(params["p1"].as_integer(), Some(4));
-    assert_eq!(params["fixed"].as_integer(), Some(5));
-}
-
 // ---------- worker ----------
 
 #[test]
@@ -263,11 +351,11 @@ fn gradient_worker_finds_the_best_size_and_tests_points_once() {
     let temp = dir.0.join("temp");
     std::fs::create_dir(&temp).unwrap();
 
-    // price goes up, so the biggest size is best
-    let code = "def evaluate(ctx):\n    if ctx.t > 0 or ctx.params['p0'] == 0:\n        return []\n    return [{'ticker': 'AAA', 'side': 'buy', 'quantity': ctx.params['p0']}]";
+    // price goes up, buys the most at p0 = 5
+    let code = "def evaluate(ctx):\n    quantity = 10 - abs(ctx.params['p0'] - 5)\n    if ctx.t > 0 or quantity <= 0:\n        return []\n    return [{'ticker': 'AAA', 'side': 'buy', 'quantity': quantity}]";
     let bars = [(10.0, 10.0), (10.0, 10.0), (20.0, 20.0)];
-    let mut job = job(&[6], 0.2, 20);
-    job.starts = vec![vec![0], vec![3]]; // both cross the same points
+    let mut job = job(vec![int_axis("p0", 1.0, 1.0)], 20);
+    job.starts = vec![vec![1.0], vec![9.0]]; // both reach the same points
 
     write_strategy(&dir.0, code);
     save_msgpack(&temp.join("job.msgpack"), &(&job, 1)).unwrap();
@@ -284,7 +372,7 @@ fn gradient_worker_finds_the_best_size_and_tests_points_once() {
     assert_eq!(results.len(), tested.len());
     assert!(sizes.contains(&5));
     let best = results.iter().map(|r| r.median_equity).fold(0.0, f64::max);
-    assert_close(best, 1050.0);
+    assert_close(best, 1100.0);
     assert_eq!(std::fs::read_to_string(temp.join("progress_0")).unwrap(), "40");
 }
 

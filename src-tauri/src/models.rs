@@ -476,9 +476,29 @@ pub enum Target {
 // settings of the gradient search
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GradientSettings {
-    pub alpha: f64,            // step size, 0.1 = 10% of the range
     pub max_iterations: usize, // per starting point
-    pub points: usize,         // random starting points
+    pub points: usize,         // starting points, the first is the properties value
+    pub refinements: u32,      // times a decimal step can halve
+}
+
+// type of a searched param
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ParamKind {
+    Int,
+    Float,
+    Bool,
+}
+
+// one param the gradient search moves
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchAxis {
+    pub name: String,
+    pub kind: ParamKind,
+    pub start: f64,  // properties value
+    pub step: f64,   // first step size
+    pub finest: f64, // smallest step size
+    pub low: f64,    // never goes below, keeps the sign
+    pub high: f64,   // never goes above
 }
 
 // settings of the walk forward search
@@ -499,9 +519,8 @@ pub struct GradientJob {
     pub target: Target,
     pub settings: GradientSettings,
     pub params: toml::Table,         // params we don't search
-    pub names: Vec<String>,          // params we search
-    pub axes: Vec<Vec<toml::Value>>, // every value of each param
-    pub starts: Vec<Vec<usize>>,     // starting points, one index per param
+    pub axes: Vec<SearchAxis>,       // params we search
+    pub starts: Vec<Vec<f64>>,       // starting points, one value per param
     pub sim_count: usize,
 }
 

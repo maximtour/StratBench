@@ -6,8 +6,8 @@ import { barsToTime } from "./scale";
 import { pressButton } from "./tabs";
 import { clearSearchResults, showWalkForward, type SearchRun } from "./heatmap";
 
-// sent to rust for each param, bool is 0 or 1
-type ParamSetting = { range: { min: number; max: number; step: number } };
+// sent to rust for each param, bool is 0 or 1, empty for gradient descent
+type ParamSetting = { range?: { min: number; max: number; step: number } };
 
 // one param in the table
 type Range = {
@@ -80,13 +80,12 @@ function variantCount(): number | null {
 
 // most variants the search can test, null if invalid
 function testedCount(): number | null {
-  const total = variantCount();
-  if (total === null || !gradient) return total;
+  if (!gradient) return variantCount();
 
   // each iteration tests both neighbours of every param + the next point
-  const searched = ranges.filter((r) => Number(rangeCount(r)) > 1).length;
+  const searched = ranges.filter((r) => r.search).length;
   const perPoint = 1 + readCount("#opt-iterations") * (2 * searched + 1);
-  return Math.min(total, readCount("#opt-points") * perPoint);
+  return readCount("#opt-points") * perPoint;
 }
 
 // starting range, 5 values around the current one
@@ -148,11 +147,13 @@ function estimateDisk(paths: number): number {
 
 // what's wrong with the gradient settings, "" if nothing
 function gradientProblem(): string {
-  const alpha = readCount("#opt-alpha");
-  if (!ranges.some((r) => Number(rangeCount(r)) > 1)) return "Give at least one parameter 2 or more values.";
-  if (!(alpha > 0 && alpha <= 1)) return "Alpha must be above 0 and at most 1.";
   if (!isCount(readCount("#opt-iterations"))) return "Max iterations must be a whole number of 1 or more.";
   if (!isCount(readCount("#opt-points"))) return "Starting points must be a whole number of 1 or more.";
+  const refinements = readCount("#opt-refinements");
+  const empty = $<HTMLInputElement>("#opt-refinements").value.trim() === ""; // reads as 0
+  if (empty || !(Number.isInteger(refinements) && refinements >= 0 && refinements <= 10)) {
+    return "Refinements must be a whole number from 0 to 10.";
+  }
   return "";
 }
 
@@ -259,23 +260,25 @@ function renderRange(r: Range): HTMLElement {
   const count = document.createElement("td");
   count.className = "opt-count";
   const refresh = () => {
-    const n = rangeCount(r);
+    const n = gradient ? 0 : rangeCount(r); // gradient descent has no range
     const current = getParams().find((p) => p.name === r.name)?.value;
     row.classList.toggle("invalid", typeof n === "string");
     count.textContent = typeof n === "string" ? n
-      : r.search ? `${n.toLocaleString()} value${n === 1 ? "" : "s"}`
-      : `fixed at ${current}`;
+      : !r.search ? `fixed at ${current}`
+      : gradient ? `starts at ${current}`
+      : `${n.toLocaleString()} value${n === 1 ? "" : "s"}`;
     refreshSummary();
   };
 
   row.append(name);
-  if (r.kind === "bool") {
+  // gradient descent finds its own way, so no range
+  if (!gradient && r.kind === "bool") {
     const both = document.createElement("td");
     both.colSpan = 3;
     both.className = "opt-both";
     both.textContent = r.search ? "Tests both true and false" : "";
     row.append(both);
-  } else {
+  } else if (!gradient) {
     row.append(numberCell(r, "min", refresh), numberCell(r, "max", refresh), numberCell(r, "step", refresh));
   }
   row.append(count);
@@ -285,6 +288,9 @@ function renderRange(r: Range): HTMLElement {
 }
 
 function renderRanges() {
+  // gradient descent has no range
+  for (const th of document.querySelectorAll<HTMLElement>(".opt-range-col")) th.hidden = gradient;
+  $("#opt-count-head").textContent = gradient ? "Start" : "Values";
   $("#opt-ranges").replaceChildren(...ranges.map(renderRange));
 
   // can't be a range
@@ -299,9 +305,9 @@ function renderRanges() {
 
 // extra settings of the gradient search, same as models.rs
 const gradientSettings = () => ({
-  alpha: readCount("#opt-alpha"),
   max_iterations: readCount("#opt-iterations"),
   points: readCount("#opt-points"),
+  refinements: readCount("#opt-refinements"),
 });
 
 async function runSearch() {
@@ -311,7 +317,9 @@ async function runSearch() {
   // only the ticked params
   const searched: Record<string, ParamSetting> = {};
   for (const r of ranges) {
-    if (r.search) searched[r.name] = { range: { min: r.min, max: r.max, step: r.step } };
+    if (!r.search) continue;
+    // gradient descent starts at the properties value
+    searched[r.name] = gradient ? {} : { range: { min: r.min, max: r.max, step: r.step } };
   }
 
   const paths = readCount("#opt-paths");
@@ -360,9 +368,9 @@ function setMethod(useGradient: boolean) {
   pressButton($("#opt-method-gradient"), gradient);
   $("#opt-gradient").hidden = !gradient;
   $("#opt-about").textContent = gradient
-    ? "Tick the parameters to search. Random points in their ranges move towards better values."
+    ? "Tick the parameters to search. They start at their Properties values and find their own way, taking bigger steps while it helps and smaller ones near the best."
     : "Tick the parameters to search. Every combination of their values is tested.";
-  refreshSummary();
+  renderRanges();
 }
 
 function setOptimisationTab(tab: "setup" | "results") {
@@ -382,7 +390,7 @@ export function initOptimisation(h: Host) {
   processes.value = String(cores);
   $("#opt-cores").textContent = `This computer can run ${cores} at once.`;
 
-  const inputs = ["#opt-window", "#opt-paths", "#opt-horizon", "#opt-processes", "#opt-alpha", "#opt-iterations", "#opt-points"];
+  const inputs = ["#opt-window", "#opt-paths", "#opt-horizon", "#opt-processes", "#opt-iterations", "#opt-points", "#opt-refinements"];
   for (const id of inputs) $(id).addEventListener("input", refreshSummary);
   $("#opt-method-brute").addEventListener("click", () => setMethod(false));
   $("#opt-method-gradient").addEventListener("click", () => setMethod(true));

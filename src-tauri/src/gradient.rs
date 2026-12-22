@@ -1,14 +1,15 @@
-// gradient descent from random points
+// gradient descent from the properties values, finds its own direction and step size
 use pyo3::prelude::*;
+use rand::Rng;
 use std::collections::HashMap;
 use std::path::Path;
 
 use crate::io::{load_msgpack, save_msgpack};
 use crate::models::{
-    GradientJob, GradientSettings, Manifest, SearchResults, SearchSettings, Series,
-    StrategyParameters, Target, VariantResult,
+    GradientJob, GradientSettings, Manifest, ParamKind, SearchAxis, SearchResults,
+    SearchSettings, Series, StrategyParameters, Target, VariantResult,
 };
-use crate::optimisation::{TempDir, collect_search, run_variant, save_paths, setting_values};
+use crate::optimisation::{TempDir, collect_search, run_variant, save_paths};
 use crate::processes::{load_strategy_files, start_workers, wait_for_workers};
 
 // error of a ruined variant
@@ -19,7 +20,7 @@ pub fn run_gradient_search(
     run_dir: &Path,                   // has the strategy files
     defaults: &toml::Table,           // params we don't search
     series: &HashMap<String, Series>, // imported data
-    param_list: &StrategyParameters,  // one setting per param
+    param_list: &StrategyParameters,  // params we search
     settings: &SearchSettings,
     gradient: &GradientSettings,
     on_progress: &mut dyn FnMut(usize, usize),
@@ -65,138 +66,189 @@ pub fn run_gradient_search(
         variants.extend(tested);
     }
 
-    collect_search(
-        &temp.0,
-        process_count,
-        &variants,
-        &job.names,
-        settings.target,
-    )
+    let names: Vec<String> = job.axes.iter().map(|a| a.name.clone()).collect();
+    collect_search(&temp.0, process_count, &variants, &names, settings.target)
 }
 
-// list the values of every param and pick the starts
+// how every param moves and where it starts
 fn create_job(
-    defaults: &toml::Table, // manifest params
+    defaults: &toml::Table, // manifest params with the properties values
     param_list: &StrategyParameters,
     target: Target,
     settings: &GradientSettings,
     sim_count: usize,
 ) -> Result<GradientJob, String> {
-    let mut params = defaults.clone();
-    let mut names = Vec::new();
     let mut axes = Vec::new();
 
-    // for every param
-    for (name, setting) in &param_list.params {
-        let mut values = setting_values(setting, &defaults[name]);
-
-        if values.len() > 1 {
-            names.push(name.clone());
-            axes.push(values);
-        } else {
-            params.insert(name.clone(), values.remove(0)); // nothing to search
-        }
+    // for every ticked param
+    for name in param_list.params.keys() {
+        let default = defaults
+            .get(name)
+            .ok_or(format!("Unknown parameter {name}"))?;
+        let axis = search_axis(name, default, settings.refinements)
+            .ok_or(format!("{name} must be a number or true/false to search"))?;
+        axes.push(axis);
+    }
+    if axes.is_empty() {
+        return Err("Tick at least one parameter to search".to_string());
     }
 
     Ok(GradientJob {
         target,
-        starts: pick_starts(&axes, settings.points)?,
+        starts: pick_starts(&axes, settings.points),
         settings: settings.clone(),
-        params,
-        names,
+        params: defaults.clone(),
         axes,
         sim_count,
     })
 }
 
-// pick random starting points
-fn pick_starts(axes: &[Vec<toml::Value>], points: usize) -> Result<Vec<Vec<usize>>, String> {
-    // count every combination
-    let mut total: usize = 1;
-    for values in axes {
-        total = total
-            .checked_mul(values.len())
-            .ok_or("Too many combinations, use bigger steps")?;
-    }
+// how a param moves, none if it can't be searched
+fn search_axis(name: &str, default: &toml::Value, refinements: u32) -> Option<SearchAxis> {
+    let (kind, start) = match default {
+        toml::Value::Integer(i) => (ParamKind::Int, *i as f64),
+        toml::Value::Float(f) => (ParamKind::Float, *f),
+        toml::Value::Boolean(b) => (ParamKind::Bool, if *b { 1.0 } else { 0.0 }),
+        _ => return None,
+    };
 
-    // never picks the same one twice
-    let picked = rand::seq::index::sample(&mut rand::rng(), total, points.min(total));
-
-    let mut starts = Vec::with_capacity(picked.len());
-    for mut number in picked {
-        // turn the number into one index per param
-        let mut start = Vec::with_capacity(axes.len());
-        for values in axes {
-            start.push(number % values.len());
-            number /= values.len();
+    // first step is a quarter of the value, same as optimisation.ts
+    let quarter = start.abs() / 4.0;
+    let (step, finest) = match kind {
+        ParamKind::Int => (quarter.round().max(1.0), 1.0),
+        ParamKind::Bool => (1.0, 1.0),
+        ParamKind::Float => {
+            // one digit, 0.37 -> 0.09
+            let digit = 10f64.powf(quarter.log10().floor());
+            let step = if quarter > 0.0 { (quarter / digit).round() * digit } else { 0.1 };
+            (step, step / 2f64.powi(refinements as i32))
         }
+    };
+
+    // smallest grid value above 0, so it keeps its sign
+    let nearest_zero = start.abs() - ((start.abs() / finest).ceil() - 1.0) * finest;
+    let (low, high) = match kind {
+        ParamKind::Bool => (0.0, 1.0),
+        _ if start > 0.0 => (nearest_zero, f64::INFINITY),
+        _ if start < 0.0 => (f64::NEG_INFINITY, -nearest_zero),
+        _ => (f64::NEG_INFINITY, f64::INFINITY),
+    };
+
+    Some(SearchAxis { name: name.to_string(), kind, start, step, finest, low, high })
+}
+
+// nearest value a whole number of finest steps from the start, inside the bounds
+fn snap(axis: &SearchAxis, x: f64) -> f64 {
+    let steps = ((x - axis.start) / axis.finest).round();
+    let value = (axis.start + steps * axis.finest).clamp(axis.low, axis.high);
+    (value * 1e12).round() / 1e12 // round off float errors
+}
+
+// the properties values first, then random points around them
+fn pick_starts(axes: &[SearchAxis], points: usize) -> Vec<Vec<f64>> {
+    let mut rng = rand::rng();
+    let mut starts = vec![axes.iter().map(|a| a.start).collect::<Vec<f64>>()];
+
+    while starts.len() < points {
+        // up to 4 first steps away, about the whole value
+        let start = axes
+            .iter()
+            .map(|a| snap(a, a.start + rng.random_range(-4.0..=4.0) * a.step))
+            .collect();
         starts.push(start);
     }
 
-    Ok(starts)
+    starts
 }
 
 // gradient descent from one start
 fn descend(
     job: &GradientJob,
-    start: &[usize],
-    error_at: &mut dyn FnMut(&[usize]) -> PyResult<f64>, // tests a point
+    start: &[f64],
+    error_at: &mut dyn FnMut(&[f64]) -> PyResult<f64>, // tests a point
     on_iteration: &mut dyn FnMut(usize),
 ) -> PyResult<()> {
     let mut point = start.to_vec();
     let mut error = error_at(&point)?;
-    let mut alpha = job.settings.alpha;
+    let mut steps: Vec<f64> = job.axes.iter().map(|a| a.step).collect();
 
     for i in 0..job.settings.max_iterations {
         on_iteration(i);
 
-        // stop at the bottom
-        let slopes = find_slopes(job, &point, error, error_at)?;
-        let Some(next) = take_step(job, &point, &slopes, alpha) else {
-            break;
+        // nothing better a step away, look closer or stop
+        let slopes = find_slopes(job, &point, &steps, error, error_at)?;
+        let Some(mut next) = take_step(job, &point, &steps, &slopes, false) else {
+            if !shrink(job, &mut steps) {
+                break;
+            }
+            continue;
         };
 
-        // keep it if it's better
-        let next_error = error_at(&next)?;
+        let mut next_error = error_at(&next)?;
         if next_error < error {
-            point = next;
-            error = next_error;
+            grow(job, &mut steps); // right way, go faster
         } else {
-            alpha /= 2.0; // went too far
+            // went too far, the best neighbour is better and already tested
+            next = take_step(job, &point, &steps, &slopes, true).unwrap();
+            next_error = error_at(&next)?;
         }
+
+        point = next;
+        error = next_error;
     }
 
     Ok(())
 }
 
-// slope of the error along every param, 0 = can't improve
+// double every step
+fn grow(job: &GradientJob, steps: &mut [f64]) {
+    for (axis, step) in job.axes.iter().zip(steps.iter_mut()) {
+        if axis.kind != ParamKind::Bool {
+            *step *= 2.0;
+        }
+    }
+}
+
+// halve every step, false if they're already the finest
+fn shrink(job: &GradientJob, steps: &mut [f64]) -> bool {
+    let mut changed = false;
+    for (axis, step) in job.axes.iter().zip(steps.iter_mut()) {
+        if *step > axis.finest {
+            let half = if axis.kind == ParamKind::Int { (*step / 2.0).round() } else { *step / 2.0 };
+            *step = half.max(axis.finest);
+            changed = true;
+        }
+    }
+    changed
+}
+
+// error drop of a step along every param, 0 = can't improve
 fn find_slopes(
     job: &GradientJob,
-    point: &[usize],
+    point: &[f64],
+    steps: &[f64],
     error: f64, // error at the point
-    error_at: &mut dyn FnMut(&[usize]) -> PyResult<f64>,
+    error_at: &mut dyn FnMut(&[f64]) -> PyResult<f64>,
 ) -> PyResult<Vec<f64>> {
     let mut slopes = vec![0.0; point.len()];
 
     // for every param
-    for (axis, values) in job.axes.iter().enumerate() {
+    for (i, axis) in job.axes.iter().enumerate() {
         let mut best = error;
 
         // try one step down and one step up
         for direction in [-1.0, 1.0] {
-            let index = point[axis] as f64 + direction;
-            if index < 0.0 || index >= values.len() as f64 {
-                continue;
-            }
-
             let mut neighbour = point.to_vec();
-            neighbour[axis] = index as usize;
+            neighbour[i] = snap(axis, point[i] + direction * steps[i]);
+            if neighbour[i] == point[i] {
+                continue; // at the edge
+            }
 
             // keep the side that drops the most
             let neighbour_error = error_at(&neighbour)?;
             if neighbour_error < best {
                 best = neighbour_error;
-                slopes[axis] = direction * (best - error) * (values.len() - 1) as f64;
+                slopes[i] = direction * (best - error);
             }
         }
     }
@@ -207,33 +259,30 @@ fn find_slopes(
 // move downhill, none if it's flat
 fn take_step(
     job: &GradientJob,
-    point: &[usize],
+    point: &[f64],
+    steps: &[f64],
     slopes: &[f64],
-    alpha: f64, // 0.1 = 10% of the range
-) -> Option<Vec<usize>> {
+    only_steepest: bool, // just the best neighbour
+) -> Option<Vec<f64>> {
     // find the steepest param
     let mut steepest = 0;
-    for axis in 1..slopes.len() {
-        if slopes[axis].abs() > slopes[steepest].abs() {
-            steepest = axis;
+    for i in 1..slopes.len() {
+        if slopes[i].abs() > slopes[steepest].abs() {
+            steepest = i;
         }
     }
     if slopes[steepest] == 0.0 {
         return None;
     }
 
+    // the steepest one moves a whole step, the rest by less
     let mut next = point.to_vec();
-    for (axis, values) in job.axes.iter().enumerate() {
-        let last = (values.len() - 1) as f64;
-
-        // the steepest one moves by alpha, the rest by less
-        let mut change = (-alpha * slopes[axis] / slopes[steepest].abs() * last).round();
-
-        // always move at least one step
-        if axis == steepest && change == 0.0 {
-            change = -slopes[axis].signum();
+    for (i, axis) in job.axes.iter().enumerate() {
+        if only_steepest && i != steepest {
+            continue;
         }
-        next[axis] = (point[axis] as f64 + change).clamp(0.0, last) as usize;
+        let change = -slopes[i] / slopes[steepest].abs() * steps[i];
+        next[i] = snap(axis, point[i] + change);
     }
 
     Some(next)
@@ -259,10 +308,15 @@ pub(crate) fn target_error(result: &VariantResult, target: Target) -> f64 {
 }
 
 // params at a point
-fn params_at(job: &GradientJob, point: &[usize]) -> toml::Table {
+fn params_at(job: &GradientJob, point: &[f64]) -> toml::Table {
     let mut params = job.params.clone();
-    for (axis, name) in job.names.iter().enumerate() {
-        params.insert(name.clone(), job.axes[axis][point[axis]].clone());
+    for (axis, &value) in job.axes.iter().zip(point) {
+        let value = match axis.kind {
+            ParamKind::Int => toml::Value::Integer(value.round() as i64),
+            ParamKind::Float => toml::Value::Float(value),
+            ParamKind::Bool => toml::Value::Boolean(value != 0.0),
+        };
+        params.insert(axis.name.clone(), value);
     }
 
     params
@@ -298,7 +352,7 @@ fn run_gradient_worker(
     let tickers: Vec<String> = load_msgpack(&temp_dir.join("tickers.msgpack"))?;
     let progress_path = temp_dir.join(format!("progress_{process}"));
 
-    let mut errors: HashMap<Vec<usize>, f64> = HashMap::new(); // points we already tested
+    let mut errors: HashMap<Vec<u64>, f64> = HashMap::new(); // points we already tested
     let mut tested: Vec<toml::Table> = Vec::new();
     let mut results: Vec<VariantResult> = Vec::new();
 
@@ -306,8 +360,9 @@ fn run_gradient_worker(
         let source = std::ffi::CString::new(strategy)?;
 
         // test a point, only once
-        let mut error_at = |point: &[usize]| -> PyResult<f64> {
-            if let Some(error) = errors.get(point) {
+        let mut error_at = |point: &[f64]| -> PyResult<f64> {
+            let key: Vec<u64> = point.iter().map(|v| v.to_bits()).collect();
+            if let Some(error) = errors.get(&key) {
                 return Ok(*error);
             }
 
@@ -324,7 +379,7 @@ fn run_gradient_worker(
             )?;
             let error = target_error(&result, job.target);
 
-            errors.insert(point.to_vec(), error);
+            errors.insert(key, error);
             tested.push(params);
             results.push(result);
             Ok(error)

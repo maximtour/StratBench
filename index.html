@@ -276,7 +276,7 @@
               <p id="opt-about" class="res-sub"></p>
               <table class="opt-table">
                 <thead>
-                  <tr><th>Parameter</th><th>Min</th><th>Max</th><th>Step</th><th>Values</th></tr>
+                  <tr><th>Parameter</th><th class="opt-range-col">Min</th><th class="opt-range-col">Max</th><th class="opt-range-col">Step</th><th id="opt-count-head">Values</th></tr>
                 </thead>
                 <tbody id="opt-ranges"></tbody>
               </table>
@@ -293,19 +293,19 @@
               <!-- only for gradient descent -->
               <div id="opt-gradient" class="opt-settings" hidden>
                 <label class="field">
-                  <span class="field-label">Alpha (step size)</span>
-                  <input id="opt-alpha" class="input" type="number" min="0" max="1" step="any" value="0.1" />
-                  <span class="opt-note">Share of the range moved per step, 0.1 is 10%. Halves when a step doesn't help.</span>
-                </label>
-                <label class="field">
                   <span class="field-label">Max iterations per point</span>
                   <input id="opt-iterations" class="input" type="number" min="1" step="1" value="20" />
                   <span class="opt-note">A point stops early once it can't improve.</span>
                 </label>
                 <label class="field">
+                  <span class="field-label">Refinements</span>
+                  <input id="opt-refinements" class="input" type="number" min="0" max="10" step="1" value="3" />
+                  <span class="opt-note">Steps start at a quarter of each value. Decimals can halve that this many times when zooming in, whole numbers go down to 1.</span>
+                </label>
+                <label class="field">
                   <span class="field-label">Starting points</span>
                   <input id="opt-points" class="input" type="number" min="1" step="1" value="32" />
-                  <span class="opt-note">Placed at random. More points are less likely to miss the best values.</span>
+                  <span class="opt-note">The first is your Properties values, the rest are random around them. More points are less likely to miss the best values.</span>
                 </label>
               </div>
 
@@ -364,14 +364,13 @@
             <p id="opt-empty" class="chart-empty">Run an optimisation from the Setup tab to see its results.</p>
 
             <div id="opt-layout" class="opt-layout" hidden>
-              <!-- fit and test of every window -->
+              <!-- pick a window or the median of them -->
               <div class="walk">
-                <table class="orders-table">
-                  <thead>
-                    <tr><th>Window</th><th>Best parameters</th><th id="walk-fit">Fit</th><th id="walk-test">Test</th><th>Fitted on</th><th>Tested on</th></tr>
-                  </thead>
-                  <tbody id="walk-body"></tbody>
-                </table>
+                <div class="opt-control">
+                  <label for="walk-select">Results</label>
+                  <select id="walk-select" class="input"></select>
+                  <button id="walk-info" class="walk-info" type="button" aria-label="Details" aria-describedby="walk-tip">i</button>
+                </div>
               </div>
 
               <div class="opt-detail">
@@ -472,6 +471,7 @@
     </div>
 
     <div id="heat-tip" class="res-tip heat-tip" hidden></div>
+    <div id="walk-tip" class="res-tip walk-tip" role="tooltip" hidden></div>
 
     <!-- ── pop-up: strategy run progress ───────────────────────── -->
     <div id="run-modal" class="modal-backdrop" hidden>

@@ -1753,14 +1753,46 @@ details[open] > summary::before {
 }
 
 .walk {
+  display: flex;
   flex: none;
-  max-height: 35%;
-  overflow: auto;
+  align-items: center;
+  padding: var(--pad);
   border-bottom: 1px solid var(--border);
 }
 
-.walk tbody tr.active {
-  box-shadow: inset 2px 0 var(--warn);
+.walk-info {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+  font: italic 600 10px/1 Georgia, serif;
+  cursor: help;
+}
+
+.walk-info:hover,
+.walk-info:focus-visible {
+  color: var(--text);
+}
+
+.walk-tip {
+  position: fixed;
+  z-index: 5;
+  width: 300px;
+}
+
+.walk-tip .res-tip-row b {
+  text-align: right;
+}
+
+.walk-tip p {
+  margin: 4px 0 0;
+  color: var(--muted);
 }
 
 .opt-detail {
