@@ -30,7 +30,7 @@ Get the Windows zip from the [latest release](https://github.com/maximtour/Strat
 | **Trading costs** | Set commission and slippage per strategy. |
 | **Trades** | See every order on the chart of a simulated path. |
 | **Results** | Equity spread, final returns, max drawdowns and trade stats across all paths. |
-| **Walk forward optimisation** | Find the best parameters on one window of your data, test them on the next, then slide forward. Test every combination or search faster with gradient descent, then compare them on a heatmap and ranked list. |
+| **Walk forward optimisation** | Find the best parameters on one window of your data, test them on the next, then slide forward. Test every combination in your ranges, or let gradient descent start from your current settings and find better ones, then compare them on a heatmap and ranked list. |
 | **Parallel runs** | Strategies and searches run across multiple processes. |
 
 ## Screens
@@ -93,7 +93,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
     </td>
     <td width="50%" valign="top">
       <a href="screenshots/gradient-setup.png"><img src="screenshots/gradient-setup.png" alt="Gradient descent"></a>
-      <p><b>Gradient descent</b><br>Moves random starting points towards a better target.</p>
+      <p><b>Gradient descent</b><br>Starts at your Properties values and finds its own direction and step size, no ranges needed.</p>
     </td>
   </tr>
 </table>
@@ -102,7 +102,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
   <tr>
     <td width="50%" valign="top">
       <a href="screenshots/gradient.png"><img src="screenshots/gradient.png" alt="Gradient descent results"></a>
-      <p><b>Gradient descent results</b><br>Only 135 of the 340 combinations were tested, the gaps were skipped.</p>
+      <p><b>Gradient descent results</b><br>Only the values it moved through were tested, so the heatmap has gaps.</p>
     </td>
     <td width="50%" valign="top">
       <a href="screenshots/progress.png"><img src="screenshots/progress.png" alt="Progress"></a>
@@ -132,7 +132,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
 2. **Simulations:** pick a sampling technique and press **Generate**.
 3. **Strategy:** drop a strategy `.zip`.
 4. **Run strategy:** see how it did in the Trades and Results tabs.
-5. **Optimisation:** tick the parameters to search, set their ranges, pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
+5. **Optimisation:** tick the parameters to search, set their ranges (brute force only, gradient descent starts from the Properties values), pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
 
 | CSV type | Columns |
 |---|---|
