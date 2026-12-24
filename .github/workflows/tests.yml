@@ -1,0 +1,41 @@
+name: tests
+
+# runs on every pull request, the release runs it first too
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: ui tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build # checks the types too
+      - run: npm test
+
+  engine:
+    name: engine tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # same version as the release
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12.10"
+
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: cargo test --locked
+        working-directory: src-tauri

@@ -1,6 +1,7 @@
 name: release
 
 # a version tag makes a draft release, a manual run only builds
+# nothing is built if a test fails
 on:
   push:
     tags: ["v*"]
@@ -10,7 +11,11 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   windows:
+    needs: tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
