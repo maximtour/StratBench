@@ -10,7 +10,7 @@ What the user asked for: $ARGUMENTS
 
 (If that's empty, use their last message.)
 
-Turn it into `strategies/<name>.zip`, ready to drop on StratBench. You're only done when `verify.py` prints `PASSED` and you've checked that the trades are the ones the user described.
+Turn it into `<name>.zip`, ready to drop on StratBench. You're only done when `verify.py` prints `PASSED` and you've checked that the trades are the ones the user described.
 
 ## 1. Pin down the request
 
@@ -57,9 +57,11 @@ It returns a list of `{"ticker": str, "side": "buy" or "sell", "quantity": numbe
 
 ## 3. Write it
 
-Make `strategies/<name>/` in the working directory, with a short snake_case name. If it exists, pick another name unless the user asked to change that one.
+Make a new folder `<name>/` in the working directory, with a short snake_case name. Everything for the strategy goes in it, the zip too. If it exists, pick another name unless the user asked to change that one.
 
-Copy `manifest.toml` and `strategy.py` from the template, `${CLAUDE_SKILL_DIR}/../../../strategy_template` (`strategy_template/` in the StratBench repo). Read both first, the comments explain every field. Then change them to the user's rule and keep their layout and style. If they disagree with this file, they win.
+The working directory is usually just a folder of the user's, StratBench doesn't have to be in it. If it's the StratBench repo itself, ask where to put the strategy instead.
+
+Copy `manifest.toml` and `strategy.py` from the template in `${CLAUDE_SKILL_DIR}/assets`. Read both first, the comments explain every field. Then change them to the user's rule and keep their layout and style. If they disagree with this file, they win.
 
 - **Every number in the user's rule is a param**, so they can edit and optimise it. Write `2.0` for decimals and `2` for whole numbers, the type decides how the app treats it.
 - **Every param is used** in the code. Tickers go in params too, not in the code.
@@ -69,10 +71,10 @@ Copy `manifest.toml` and `strategy.py` from the template, `${CLAUDE_SKILL_DIR}/.
 
 ## 4. Verify it
 
-Needs Python 3.12 and StratBench itself. This zips the folder and runs the zip in the real engine, in a temporary folder, so the user's saved runs aren't touched:
+Needs Python 3.12 and StratBench itself. This makes `<name>/<name>.zip` and runs the zip in the real engine, in a temporary folder, so the user's saved runs aren't touched:
 
 ```
-python "${CLAUDE_SKILL_DIR}/scripts/verify.py" strategies/<name>
+python "${CLAUDE_SKILL_DIR}/scripts/verify.py" <name>
 ```
 
 If `${CLAUDE_SKILL_DIR}` isn't filled in, use the folder of this file.
@@ -80,7 +82,7 @@ If `${CLAUDE_SKILL_DIR}` isn't filled in, use the folder of this file.
 - `--csv A.csv B.csv`: also run on the user's real data. Always do this if they have CSVs for these tickers.
 - `--value TEMP`: tickers that are single values, when there's no `--csv`.
 - `--fills`: print every trade on the first path.
-- `--exe <path>`: where StratBench is, if it isn't found.
+- `--exe <path>`: where `StratBench.exe` is. Needed when it isn't found by itself. Ask the user for the path, don't search their whole computer. They can set `STRATBENCH_EXE` to that path so nobody has to ask again.
 
 It checks the zip, manifest, imports and unused params, then runs rising, falling, choppy, exploding, flat, no-volume and 3-bar markets. It also checks that nothing leaks between paths, that `max_lookback` is right and that extreme params don't crash it.
 
@@ -96,12 +98,12 @@ It checks the zip, manifest, imports and unused params, then runs rising, fallin
 
 1. Write a small CSV per ticker in a temporary folder (`time,open,high,low,close`), with prices you pick so the rule must enter and exit on bars you know. Include a stretch where it must not trade, and a case for every rule: stop, target, short, time limit.
 2. **Before running it**, write down the bars and sides you expect, worked out by hand from the user's words, not from the code.
-3. Run `verify.py strategies/<name> --fills --csv <those files>` and compare. Bar numbers start at 0, and an order decided at bar 7 fills at bar 8.
+3. Run `verify.py <name> --fills --csv <those files>` and compare. Bar numbers start at 0, and an order decided at bar 7 fills at bar 8.
 4. If they differ, fix the strategy, not the expectation, unless your sum was wrong. Then run part 4 again.
 
 ## 6. Tell the user
 
-- The path of the zip.
+- The path of the zip, `<name>/<name>.zip`.
 - The rule in one or two plain sentences, including when it fills.
 - The defaults you picked, and anything StratBench couldn't do.
 - What you verified: the engine check and the expected trades that matched. If something wasn't checked, say so.
@@ -126,7 +128,7 @@ Don't present returns on made-up data as a sign that the strategy is good, and d
 
 **Answer:**
 
-> Your strategy is in `strategies/rsi_dip.zip`. It buys TEST when the 3-bar RSI closes under 20. It sells when RSI closes above 60, or when the price closes 5% or more below the entry. Every order fills at the next bar's open.
+> Your strategy is in `rsi_dip/rsi_dip.zip`. It buys TEST when the 3-bar RSI closes under 20. It sells when RSI closes above 60, or when the price closes 5% or more below the entry. Every order fills at the next bar's open.
 >
 > You didn't say, so I used: 10% of equity per trade, long only, 100,000 USD, no fees. The stop is only checked at the close, so a gap can lose more than 5%.
 >

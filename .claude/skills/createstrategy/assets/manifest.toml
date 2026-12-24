@@ -1,0 +1,50 @@
+# ─────────────────────────────────────────────────────────────
+#  Strategy manifest
+#  Read by the Rust engine BEFORE strategy.py is run.
+#  Describes what the strategy is and what it needs.
+#  Anything that changes during a backtest belongs in `ctx`, not here.
+# ─────────────────────────────────────────────────────────────
+
+# ── Identity ─────────────────────────────────────────────────
+name        = "SMA Crossover"
+description = "Holds a position while the fast moving average is above the slow one."
+version     = "1.0.0"
+author      = ""                # required, can be empty
+
+# ── Data requirements ────────────────────────────────────────
+[data]
+# Every ticker the strategy may read or trade (by its CSV file name).
+# ctx.history(ticker, n) reads any imported ticker.
+tickers = ["AAPL", "MSFT", "SPY"]
+
+# Label for the bars this strategy was designed for (e.g. "1d", "10k volume").
+# Not checked: the engine assumes the loaded data already matches.
+timeframe = "1d"
+
+# Largest number of past bars evaluate() will ever request via ctx.history().
+# Informational: near the start of a path, history() returns fewer bars than asked.
+max_lookback = 50
+
+# ── Capital ──────────────────────────────────────────────────
+[capital]
+starting_capital = 100000.0
+currency         = "USD"        # optional, defaults to "USD"
+
+# ── Execution (optional) ─────────────────────────────────────
+# Orders returned at the close of a bar fill in full at the next bar's open.
+[execution]
+commission_per_order = 0.0      # flat fee per filled order
+commission_bps       = 0.0      # fee in basis points of the traded value (1 bps = 0.01%)
+slippage_bps         = 0.0      # fill price moved against you, in basis points
+allow_fractional     = false    # false: quantities are rounded down to whole units
+
+# ── Parameters ───────────────────────────────────────────────
+# Free-form values the strategy reads through ctx.params["name"].
+# The engine doesn't interpret these, it only passes them through,
+# so any TOML type works: integer, float, bool, string, list.
+[params]
+trade         = ["AAPL", "MSFT"]  # tickers to trade, the rest are only read
+fast_period   = 10
+slow_period   = 50
+position_size = 0.1             # fraction of equity per trade
+allow_short   = false

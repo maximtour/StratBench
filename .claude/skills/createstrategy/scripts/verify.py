@@ -116,7 +116,7 @@ def unpack(data):
 
 # only the files stratbench reads, at the top level
 def zip_folder(folder):
-    out = folder.with_name(folder.name + ".zip")
+    out = folder / f"{folder.name}.zip"
     files = [folder / "manifest.toml", folder / "strategy.py"]
     files += sorted(f for f in (folder / "resources").rglob("*") if f.is_file())
     for file in files[:2]:
@@ -277,8 +277,7 @@ def find_engine(given):
                     return exe
         if (folder / "StratBench.exe").is_file():
             return folder / "StratBench.exe"
-    raise CannotVerify("can't find StratBench. Pass --exe <StratBench.exe>, or build it with "
-                       "`npx tauri build --no-bundle` in the repo")
+    raise CannotVerify("can't find StratBench. Pass --exe <path of StratBench.exe>, or set STRATBENCH_EXE to it")
 
 
 def to_toml(manifest):

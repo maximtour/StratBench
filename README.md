@@ -17,7 +17,7 @@ A single backtest only shows how a strategy did on one history. StratBench build
 
 ## Download
 
-Get the Windows zip from the [latest release](https://github.com/maximtour/StratBench/releases/latest), extract it and run `StratBench.exe`. Python is included.
+Get the Windows zip from the [latest release](https://github.com/maximtour/StratBench/releases/latest), extract it and run `StratBench.exe`. Python 3.12 is included, you don't need to install it.
 
 ## Features
 
@@ -190,7 +190,12 @@ More detail is in [examples/README.md](examples/README.md).
 
 ## Writing a strategy
 
-Copy [strategy_template](strategy_template), set your tickers in `manifest.toml` (`tickers` and `trade`), edit `strategy.py` and zip the files.
+Copy [strategy_template](strategy_template), set your tickers in `manifest.toml` (`tickers` and `trade`), edit `strategy.py` and zip the files. Strategies run on Python 3.12. You can also [let Claude write it](#creating-a-strategy-with-claude).
+
+| Folder | What's in it |
+|---|---|
+| [strategy_template](strategy_template) | Starting point, every setting is explained |
+| [examples/strategies](examples/strategies) | Two finished strategies, as folders and as zips |
 
 A strategy is a `.zip` with these files at the top level:
 
@@ -223,9 +228,37 @@ def evaluate(ctx):
 | `t` | Current bar number |
 | `cash`, `equity` | Account values |
 
+## Creating a strategy with Claude
+
+This repo comes with a [Claude Code](https://claude.com/claude-code) skill that turns a description into a strategy zip and checks it in the real engine. You can use it in any folder, it doesn't need the rest of the repo.
+
+1. Copy [.claude/skills/createstrategy](.claude/skills/createstrategy) to `.claude/skills/` in your home folder.
+2. Install Python 3.12, and [download](#download) or [build](#running-from-source) StratBench.
+3. Tell the skill where StratBench is (once), then restart Claude Code:
+
+```
+setx STRATBENCH_EXE "C:\path\to\StratBench.exe"
+```
+
+4. Open Claude Code in the folder where you keep your strategies, type `/createstrategy` and describe one:
+
+```
+/createstrategy buy AAPL when the 14-bar RSI is under 30, sell above 60, 5% stop loss
+```
+
+It makes a new folder there with the code and `<name>.zip`. Drop the zip on the app.
+
+The clearer the rule, the better: tickers, when to buy, when to sell and how much. Claude picks the rest and tells you what it picked. It also works out by hand which trades to expect on a small test file and compares them. That shows the strategy follows your rule, not that it makes money.
+
+The instructions are in [SKILL.md](.claude/skills/createstrategy/SKILL.md). To check a strategy you wrote yourself:
+
+```
+python .claude/skills/createstrategy/scripts/verify.py path/to/strategy
+```
+
 ## Running from source
 
-You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs), Python 3 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs), [Python 3.12](https://www.python.org/downloads/) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```
 npm install
@@ -242,7 +275,7 @@ Run `npm install` first. From the project folder, test the user interface:
 npm test
 ```
 
-From `src-tauri`, test the simulation engine (needs Python 3):
+From `src-tauri`, test the simulation engine (needs Python 3.12):
 
 ```
 cargo test
@@ -256,6 +289,7 @@ The tests use temporary folders and never touch your saved runs.
 src/                 user interface (TypeScript)
 src-tauri/           simulation engine (Rust)
 strategy_template/   starting point for a strategy
+.claude/skills/      Claude skill that creates strategies
 data_template/       example of each CSV type
 src-tauri/src/tests/ engine tests (Rust)
 examples/            example data and strategies
