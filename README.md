@@ -54,6 +54,23 @@ All taken with the [example data and `lead_lag` strategy](#examples). The data i
   </tr>
 </table>
 
+### Backtest
+
+The strategy on the real bars, compared with the same bars in 200 random orders. The p-value is green at 5% or less and red above it.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="screenshots/backtest.png"><img src="screenshots/backtest.png" alt="Real history"></a>
+      <p><b>Real history</b><br>The line is your real result, the bands are the shuffles.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="screenshots/luck-test.png"><img src="screenshots/luck-test.png" alt="Luck test"></a>
+      <p><b>Luck test</b><br>Where the real return lands among the shuffled ones.</p>
+    </td>
+  </tr>
+</table>
+
 ### Paths
 
 <table>
@@ -134,7 +151,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
 2. **Simulations:** pick a sampling technique and press **Generate**.
 3. **Strategy:** drop a strategy `.zip`.
 4. **Run strategy:** see how it did in the Trades and Results tabs.
-5. **Optimisation:** tick the parameters to search, set their ranges (brute force only, gradient descent starts from the Properties values), pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
+5. **Optimise:** tick the parameters to search, set their ranges (brute force only, gradient descent starts from the Properties values), pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
 6. **Backtest:** test the strategy on your real history. Pick how many shuffles to compare with and press **Test real history**. It only needs data and a strategy, not simulations. A low p-value means few shuffles did as well as the real order.
 
 | CSV type | Columns |
