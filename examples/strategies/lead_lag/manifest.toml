@@ -1,4 +1,4 @@
-# Lead-lag test strategy for the data in tests/data (TEST, PEER, TEMP).
+# Lead-lag test strategy for the data in examples/data (TEST, PEER, TEMP).
 
 name        = "Lead-lag (PEER + temperature -> TEST)"
 description = "Trades TEST on PEER's last return and the last temperature change, which lead TEST by one bar in the test data."

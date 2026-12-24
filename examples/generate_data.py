@@ -1,14 +1,14 @@
-"""Builds the test data set and the importable strategy zips in this folder.
+"""Builds the example data set and the importable strategy zips in this folder.
 
-    python tests/generate_data.py
+    python examples/generate_data.py
 
 Writes (all reproducible: same seed, same files):
-    tests/data/TEST.csv   hourly OHLCV stock, the one the lead-lag strategy trades
-    tests/data/PEER.csv   hourly OHLCV stock that moves first
-    tests/data/TEMP.csv   hourly temperature (a single-value series)
-    tests/strategies/<name>.zip for every folder in tests/strategies/
+    examples/data/TEST.csv   hourly OHLCV stock, the one the lead-lag strategy trades
+    examples/data/PEER.csv   hourly OHLCV stock that moves first
+    examples/data/TEMP.csv   hourly temperature (a single-value series)
+    examples/strategies/<name>.zip for every folder in examples/strategies/
 
-Relationships built into the data (and what tests/strategies/lead_lag exploits):
+Relationships built into the data (and what examples/strategies/lead_lag exploits):
   1. PEER leads TEST by one bar: TEST's move during bar t (open -> close) includes
      LEAD_BETA x PEER's return over bar t-1. Known at the close of t-1, tradable at the open of t.
   2. Rising temperature lifts TEST on the next bar: TEST's move during bar t also includes

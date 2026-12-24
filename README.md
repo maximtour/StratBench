@@ -9,7 +9,7 @@
 
 [Download](#download) · [Screens](#screens) · [Usage](#usage) · [Examples](#examples) · [Writing a strategy](#writing-a-strategy) · [Running from source](#running-from-source)
 
-![Results of a strategy across 200 simulated paths](screenshots/results.png)
+![Results of a strategy across 200 simulated paths](docs/screenshots/results.png)
 
 </div>
 
@@ -44,11 +44,11 @@ All taken with the [example data and `lead_lag` strategy](#examples). The data i
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/data.png"><img src="screenshots/data.png" alt="Candles"></a>
+      <a href="docs/screenshots/data.png"><img src="docs/screenshots/data.png" alt="Candles"></a>
       <p><b>Candles</b><br>OHLC tickers, with zoom and pan. The strategy's settings are on the right.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/data-value.png"><img src="screenshots/data-value.png" alt="Single values"></a>
+      <a href="docs/screenshots/data-value.png"><img src="docs/screenshots/data-value.png" alt="Single values"></a>
       <p><b>Single values</b><br>Any other series your strategy reads, like a temperature.</p>
     </td>
   </tr>
@@ -61,11 +61,11 @@ The strategy on the real bars, compared with the same bars in 200 random orders.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/backtest.png"><img src="screenshots/backtest.png" alt="Real history"></a>
+      <a href="docs/screenshots/backtest.png"><img src="docs/screenshots/backtest.png" alt="Real history"></a>
       <p><b>Real history</b><br>The line is your real result, the bands are the shuffles.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/luck-test.png"><img src="screenshots/luck-test.png" alt="Luck test"></a>
+      <a href="docs/screenshots/luck-test.png"><img src="docs/screenshots/luck-test.png" alt="Luck test"></a>
       <p><b>Luck test</b><br>Where the real return lands among the shuffled ones.</p>
     </td>
   </tr>
@@ -76,11 +76,11 @@ The strategy on the real bars, compared with the same bars in 200 random orders.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/simulation.png"><img src="screenshots/simulation.png" alt="Candles"></a>
+      <a href="docs/screenshots/simulation.png"><img src="docs/screenshots/simulation.png" alt="Candles"></a>
       <p><b>Candles</b><br>One of 200 paths built from the real bars.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/simulation-line.png"><img src="screenshots/simulation-line.png" alt="Line"></a>
+      <a href="docs/screenshots/simulation-line.png"><img src="docs/screenshots/simulation-line.png" alt="Line"></a>
       <p><b>Line</b><br>The same path with its total change.</p>
     </td>
   </tr>
@@ -90,28 +90,28 @@ The strategy on the real bars, compared with the same bars in 200 random orders.
 
 Every buy, sell and exit on a path, with the long and short periods shaded and the full order history.
 
-![Candle chart with trades marked and the order history](screenshots/trades.png)
+![Candle chart with trades marked and the order history](docs/screenshots/trades.png)
 
 ### Results
 
 The [first screenshot](#stratbench) shows the summary and equity spread. Further down are the distributions and trade stats.
 
-![Distributions of returns and drawdowns, with a table of stats per path](screenshots/results-detail.png)
+![Distributions of returns and drawdowns, with a table of stats per path](docs/screenshots/results-detail.png)
 
 ### Optimise
 
 Hover over a variant to see all its results, or click it to use its parameters.
 
-![Heatmap and ranking of 80 parameter combinations](screenshots/optimisation.png)
+![Heatmap and ranking of 80 parameter combinations](docs/screenshots/optimisation.png)
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/optimisation-setup.png"><img src="screenshots/optimisation-setup.png" alt="Brute force"></a>
+      <a href="docs/screenshots/optimisation-setup.png"><img src="docs/screenshots/optimisation-setup.png" alt="Brute force"></a>
       <p><b>Brute force</b><br>Tests every combination of the ranges you pick.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/gradient-setup.png"><img src="screenshots/gradient-setup.png" alt="Gradient descent"></a>
+      <a href="docs/screenshots/gradient-setup.png"><img src="docs/screenshots/gradient-setup.png" alt="Gradient descent"></a>
       <p><b>Gradient descent</b><br>Starts at your Properties values and finds its own direction and step size, no ranges needed.</p>
     </td>
   </tr>
@@ -120,11 +120,11 @@ Hover over a variant to see all its results, or click it to use its parameters.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/gradient.png"><img src="screenshots/gradient.png" alt="Gradient descent results"></a>
+      <a href="docs/screenshots/gradient.png"><img src="docs/screenshots/gradient.png" alt="Gradient descent results"></a>
       <p><b>Gradient descent results</b><br>Only the values it moved through were tested, so the heatmap has gaps.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/progress.png"><img src="screenshots/progress.png" alt="Progress"></a>
+      <a href="docs/screenshots/progress.png"><img src="docs/screenshots/progress.png" alt="Progress"></a>
       <p><b>Progress</b><br>Live progress and time left, and you can cancel.</p>
     </td>
   </tr>
@@ -135,11 +135,11 @@ Hover over a variant to see all its results, or click it to use its parameters.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="screenshots/start.png"><img src="screenshots/start.png" alt="First launch"></a>
+      <a href="docs/screenshots/start.png"><img src="docs/screenshots/start.png" alt="First launch"></a>
       <p><b>First launch</b><br>The steps on the left show what to add next.</p>
     </td>
     <td width="50%" valign="top">
-      <a href="screenshots/sampling.png"><img src="screenshots/sampling.png" alt="Sampling settings"></a>
+      <a href="docs/screenshots/sampling.png"><img src="docs/screenshots/sampling.png" alt="Sampling settings"></a>
       <p><b>Sampling settings</b><br>Each technique explains what it does and when to use it.</p>
     </td>
   </tr>
@@ -169,7 +169,7 @@ See [data_template](data_template) for an example of each.
 
 ## Examples
 
-Drop all three CSVs from [tests/data](tests/data) on the app, then one of the strategy zips from [tests/strategies](tests/strategies).
+Drop all three CSVs from [examples/data](examples/data) on the app, then one of the strategy zips from [examples/strategies](examples/strategies).
 
 **Data:** 2,048 generated hourly bars per file.
 
@@ -186,7 +186,7 @@ Drop all three CSVs from [tests/data](tests/data) on the app, then one of the st
 | `lead_lag.zip` | Trades TEST, long or short, using the last moves in PEER and TEMP | Has an edge, because the data was built with this link |
 | `sma_crossover.zip` | Buys TEST or PEER when the fast moving average crosses above the slow one, and exits when it crosses below | No edge, a baseline to compare against |
 
-More detail is in [tests/README.md](tests/README.md).
+More detail is in [examples/README.md](examples/README.md).
 
 ## Writing a strategy
 
@@ -258,9 +258,9 @@ src-tauri/           simulation engine (Rust)
 strategy_template/   starting point for a strategy
 data_template/       example of each CSV type
 src-tauri/src/tests/ engine tests (Rust)
-tests/               example data and strategies
+examples/            example data and strategies
 tests/ui/            user interface tests (TypeScript)
-screenshots/         images for this README
+docs/                quantitative analysis and images for this README
 ```
 
 ## Credits

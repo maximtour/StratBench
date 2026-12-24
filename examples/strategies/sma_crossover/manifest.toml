@@ -1,4 +1,4 @@
-# SMA crossover test strategy for the data in tests/data. A plain baseline: it has no
+# SMA crossover test strategy for the data in examples/data. A plain baseline: it has no
 # edge on this data, which makes it a useful comparison for the lead-lag strategy.
 
 name        = "SMA crossover"

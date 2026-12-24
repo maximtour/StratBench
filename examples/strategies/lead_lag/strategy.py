@@ -1,6 +1,6 @@
 """Lead-lag test strategy: trades TEST on what PEER and the temperature just did.
 
-Built for the data in tests/data (see tests/generate_data.py): there, TEST's next bar
+Built for the data in examples/data (see examples/generate_data.py): there, TEST's next bar
 moves with PEER's last return and with the last temperature change. So at each close:
 
     signal = PEER's last return + temp_weight x last temperature change
