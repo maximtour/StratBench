@@ -1240,6 +1240,9 @@ details[open] > summary::before {
   font-weight: 600;
 }
 
+.res-tile-value.up   { color: var(--ok); }
+.res-tile-value.down { color: var(--error-text); }
+
 .res-tile-note {
   color: var(--muted);
   font-size: var(--font-small);
@@ -1359,6 +1362,11 @@ details[open] > summary::before {
   stroke: var(--accent);
   stroke-width: 2;
   stroke-linejoin: round;
+}
+
+.res-real-mark {
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .res-median-mark {

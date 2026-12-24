@@ -454,6 +454,15 @@ pub struct StrategyRun {
     pub run_dir: String, // where the run was saved
 }
 
+// real history against its shuffles
+#[derive(Debug, Serialize)]
+pub struct HistoryRun {
+    pub real: StrategyRun,     // one path, the imported data
+    pub shuffled: StrategyRun, // same bars in random orders
+    pub as_good: usize,        // shuffles that did at least as well
+    pub p_value: f64,          // luck test, low = hard to get by luck
+}
+
 // ----------------------- Optimisation -----------------------
 
 // settings to search over

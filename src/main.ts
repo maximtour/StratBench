@@ -10,6 +10,7 @@ import { getSampling, initSampling } from "./sampling";
 import { initProgress, isCancelled, runWithProgress } from "./progress";
 import { initOptimisation, refreshOptimisation, setOptimisationData, setOptimisationStrategy } from "./optimisation";
 import { CandleChart, shortTime, type Bar, type TradeMarker } from "./candles";
+import { redrawHistory, showHistory, watchHistorySize, type HistoryRun } from "./history";
 import { redrawResults, showResults, watchResultsSize, type Fill, type StrategyRun } from "./results";
 
 type SeriesKind = "ohlc" | "value";
@@ -151,6 +152,7 @@ window.addEventListener("DOMContentLoaded", () => {
     .then((bytes) => {
       memoryBudget = bytes;
       updateMonteCarlo();
+      updateRunButton();
       refreshOptimisation();
     })
     .catch((err) => {
@@ -164,11 +166,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // ---------- viewport tabs ----------
 
-  const VIEWS = ["candles", "paths", "trades", "results", "optimisation"] as const;
+  const VIEWS = ["candles", "history", "paths", "trades", "results", "optimisation"] as const;
   type View = (typeof VIEWS)[number];
   let view: View = "candles";
   const viewDetail = $("#view-detail");
-  const details: Record<View, string> = { candles: "", paths: "", trades: "", results: "No run yet", optimisation: "" };
+  const details: Record<View, string> = { candles: "", paths: "", trades: "", results: "No run yet", optimisation: "", history: "" };
 
   function setView(next: View) {
     view = next;
@@ -182,6 +184,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (next === "paths" && showingCandles()) simChart.draw();
     if (next === "trades") tradesChart.draw();
     if (next === "results") redrawResults();
+    if (next === "history") redrawHistory();
     updateToolbar();
   }
 
@@ -191,6 +194,7 @@ window.addEventListener("DOMContentLoaded", () => {
     pathMode.hidden = !(view === "paths" && hasPath);
     tradesControls.hidden = view !== "trades";
     $("#opt-tabs").hidden = view !== "optimisation";
+    $("#history-controls").hidden = view !== "history";
 
     // how to move around the chart
     const hasChart = (view === "candles" && tickers.length > 0)
@@ -207,6 +211,7 @@ window.addEventListener("DOMContentLoaded", () => {
   for (const v of VIEWS) $(`#tab-${v}`).addEventListener("click", () => setView(v));
   addArrowKeys($("#view-tabs"));
   watchResultsSize();
+  watchHistorySize();
   initResize();
 
   // ---------- strategy run ----------
@@ -235,8 +240,53 @@ window.addEventListener("DOMContentLoaded", () => {
     $("#step-data").classList.toggle("done", importedBytes > 0);
     $("#step-sims").classList.toggle("done", simsGenerated);
     $("#step-strategy").classList.toggle("done", strategyLoaded);
+    updateHistoryButton();
   }
+
+  // ---------- real history ----------
+
+  const historyBtn = $<HTMLButtonElement>("#history-btn");
+  const historyShuffles = $<HTMLInputElement>("#history-shuffles");
+
+  // what's missing, "" if nothing
+  function historyProblem(): string {
+    const shuffles = Number(historyShuffles.value);
+    if (importedBytes === 0) return "Add your .csv files first.";
+    if (!strategyLoaded) return "Add a strategy .zip first.";
+    if (getParamValues() === null) return "Fix the highlighted parameters.";
+    if (!Number.isInteger(shuffles) || shuffles < 1) return "Shuffles must be a whole number of 1 or more.";
+    if ((shuffles + 1) * importedBytes > memoryBudget) return "Not enough memory, use fewer shuffles.";
+    return "";
+  }
+
+  function updateHistoryButton() {
+    const problem = historyProblem();
+    historyBtn.disabled = running || problem !== "";
+    $("#history-hint").textContent = problem;
+  }
+
+  historyShuffles.addEventListener("input", updateHistoryButton);
   updateRunButton();
+
+  historyBtn.addEventListener("click", async () => {
+    const params = getParamValues();
+    running = true;
+    updateRunButton();
+    const args = { params, shuffles: Number(historyShuffles.value) };
+
+    try {
+      const run = await runWithProgress<HistoryRun>("Testing real history", "runs", "run_history", args);
+      const summary = showHistory(run);
+      setDetail("history", summary);
+      log(`Real history: ${summary}. Saved to ${run.real.run_dir}`, "ok");
+    } catch (err) {
+      if (isCancelled(err)) log("Real history test cancelled.");
+      else log(`Real history test failed: ${err}`, "error");
+    } finally {
+      running = false;
+      updateRunButton();
+    }
+  });
 
   runBtn.addEventListener("click", async () => {
     const params = getParamValues();
@@ -369,7 +419,7 @@ window.addEventListener("DOMContentLoaded", () => {
     fillReadout("ro", bar, prev, kindOf(currentTicker)),
   );
 
-  // load one ticker for the view tab
+  // load one ticker for the data tab
   async function loadSeries(ticker: string) {
     const series = await invoke<Series>("get_series", { ticker });
     $("#candles-empty").hidden = true;
@@ -879,7 +929,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // ---------- keyboard shortcuts ----------
 
-  // ctrl+1 to 5 = views, ctrl+g = generate, ctrl+enter = run
+  // ctrl+1 to 6 = views, ctrl+g = generate, ctrl+enter = run
   window.addEventListener("keydown", (e) => {
     if (!e.ctrlKey || e.shiftKey || e.altKey || e.repeat) return;
     if (!$("#run-modal").hidden) return; // already running

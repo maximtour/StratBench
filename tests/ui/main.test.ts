@@ -323,6 +323,49 @@ describe("running the strategy", () => {
   });
 });
 
+describe("testing the real history", () => {
+  beforeEach(() => {
+    rust.run_history = () => {
+      const run = rust.run_strategy({});
+      return { real: run, shuffled: run, as_good: 1, p_value: 1 };
+    };
+  });
+
+  it("says what's missing, and needs no simulations", async () => {
+    expect(text("#history-hint")).toBe("Add your .csv files first.");
+    await drop("AAA.csv");
+    expect(text("#history-hint")).toBe("Add a strategy .zip first.");
+    await drop("my.zip");
+    expect(disabled("#history-btn")).toBe(false);
+    expect(disabled("#run-btn")).toBe(true);
+  });
+
+  it.each(["", "0", "2.5", "1000000000"])("doesn't run with %j shuffles", async (value) => {
+    await drop("AAA.csv", "my.zip");
+    enter("#history-shuffles", value);
+    expect(disabled("#history-btn")).toBe(true);
+  });
+
+  it("sends the params and shows the result", async () => {
+    await drop("AAA.csv", "my.zip");
+    enter($("#param-list input"), "7");
+    enter("#history-shuffles", "50");
+    await click("#history-btn");
+    expect(called("run_history")).toEqual([{ params: { size: 7 }, shuffles: 50 }]);
+    expect($("#history").hidden).toBe(false);
+    expect(lastLog().textContent).toContain("p-value 100.0%. Saved to runs/1");
+    expect(disabled("#history-btn")).toBe(false);
+  });
+
+  it("logs a failed test", async () => {
+    await drop("AAA.csv", "my.zip");
+    rust.run_history = fail("python broke");
+    await click("#history-btn");
+    expect(lastLog().textContent).toContain("Real history test failed: python broke");
+    expect(disabled("#history-btn")).toBe(false);
+  });
+});
+
 describe("importing a strategy", () => {
   it("shows its name", async () => {
     await drop("my.zip");
@@ -341,10 +384,19 @@ describe("importing a strategy", () => {
 });
 
 describe("shortcuts", () => {
-  const shown = () => ["candles", "paths", "trades", "results", "optimisation"].filter((v) => !$(`#view-${v}`).hidden);
+  it("numbers the tabs in the order they're shown", () => {
+    expect(texts("#view-tabs .tab")).toEqual(["Data", "Backtest", "Paths", "Trades", "Results", "Optimise"]);
+    document.querySelectorAll<HTMLElement>("#view-tabs .tab").forEach((tab, i) => {
+      expect(tab.title).toBe(`Ctrl+${i + 1}`);
+      press(window, String(i + 1), { ctrlKey: true });
+      expect(tab.classList.contains("active")).toBe(true);
+    });
+  });
+
+  const shown = () => ["candles", "paths", "trades", "results", "optimisation", "history"].filter((v) => !$(`#view-${v}`).hidden);
 
   it("ctrl and a number opens a view", () => {
-    for (const [key, view] of [["2", "paths"], ["5", "optimisation"], ["1", "candles"]]) {
+    for (const [key, view] of [["2", "history"], ["3", "paths"], ["6", "optimisation"], ["1", "candles"]]) {
       expect(press(window, key, { ctrlKey: true }).defaultPrevented).toBe(true);
       expect(shown()).toEqual([view]);
     }
@@ -354,7 +406,7 @@ describe("shortcuts", () => {
     press(window, "3");
     press(window, "3", { ctrlKey: true, shiftKey: true });
     press(window, "3", { ctrlKey: true, altKey: true });
-    for (const key of ["0", "6", "c"]) {
+    for (const key of ["0", "7", "c"]) {
       expect(press(window, key, { ctrlKey: true }).defaultPrevented).toBe(false);
     }
     expect(shown()).toEqual(["candles"]);

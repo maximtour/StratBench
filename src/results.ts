@@ -35,7 +35,7 @@ export type StrategyRun = {
   run_dir: string;
 };
 
-type Analysis = {
+export type Analysis = {
   start: number;
   steps: number;
   paths: number;
@@ -46,7 +46,7 @@ type Analysis = {
 // ---------- maths ----------
 
 // quantile of a sorted array
-function quantile(sorted: ArrayLike<number>, q: number): number {
+export function quantile(sorted: ArrayLike<number>, q: number): number {
   const n = sorted.length;
   if (n === 0) return NaN;
   const pos = (n - 1) * q;
@@ -55,7 +55,7 @@ function quantile(sorted: ArrayLike<number>, q: number): number {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
-const sortedNumbers = (values: number[]) =>
+export const sortedNumbers = (values: number[]) =>
   values.filter(Number.isFinite).sort((a, b) => a - b);
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
@@ -64,10 +64,10 @@ const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.le
 
 const signed = (x: number, digits = 1) =>
   Number.isFinite(x) ? `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(digits)}` : "–";
-const pct = (x: number, digits = 1) =>
+export const pct = (x: number, digits = 1) =>
   Number.isFinite(x) ? `${(x * 100).toFixed(digits)}%` : "–";
-const signedPct = (x: number, digits = 1) => (Number.isFinite(x) ? `${signed(x * 100, digits)}%` : "–");
-const num = (x: number, digits = 2) => (Number.isFinite(x) ? x.toFixed(digits) : "–");
+export const signedPct = (x: number, digits = 1) => (Number.isFinite(x) ? `${signed(x * 100, digits)}%` : "–");
+export const num = (x: number, digits = 2) => (Number.isFinite(x) ? x.toFixed(digits) : "–");
 const money = (x: number) =>
   Number.isFinite(x)
     ? x.toLocaleString(undefined, { maximumFractionDigits: Math.abs(x) >= 100 ? 0 : 2 })
@@ -143,7 +143,12 @@ const MARGIN = { top: 12, right: 16, bottom: 26, left: 64 };
 
 // ---------- equity fan ----------
 
-function drawEquity(container: HTMLElement, a: Analysis, bands: number[][]) {
+export function drawEquity(
+  container: HTMLElement,
+  a: Analysis,
+  bands: number[][],
+  real: number[] | null = null, // drawn instead of the median
+) {
   container.replaceChildren();
   const width = container.clientWidth;
   const height = container.clientHeight;
@@ -152,12 +157,14 @@ function drawEquity(container: HTMLElement, a: Analysis, bands: number[][]) {
   const plotW = width - MARGIN.left - MARGIN.right;
   const plotH = height - MARGIN.top - MARGIN.bottom;
   const [p5, p25, p50, p75, p95] = bands;
+  const main = real ?? p50;
+  const mainName = real ? "real" : "median";
 
   let lo = a.start;
   let hi = a.start;
   for (let t = 0; t < a.steps; t++) {
-    lo = Math.min(lo, p5[t]);
-    hi = Math.max(hi, p95[t]);
+    lo = Math.min(lo, p5[t], main[t]);
+    hi = Math.max(hi, p95[t], main[t]);
   }
   const pad = (hi - lo) * 0.05 || Math.abs(a.start) * 0.05 || 1;
   lo -= pad;
@@ -196,14 +203,14 @@ function drawEquity(container: HTMLElement, a: Analysis, bands: number[][]) {
   const startLabel = svg("text", { x: MARGIN.left + 6, y: y(a.start) - 5, class: "res-ref-label" }, root);
   startLabel.textContent = "start";
 
-  // median line
-  let median = `M${x(0)},${y(p50[0])}`;
-  for (let t = 1; t < a.steps; t++) median += `L${x(t)},${y(p50[t])}`;
-  svg("path", { d: median, class: "res-median" }, root);
+  // median or real line
+  let line = `M${x(0)},${y(main[0])}`;
+  for (let t = 1; t < a.steps; t++) line += `L${x(t)},${y(main[t])}`;
+  svg("path", { d: line, class: "res-median" }, root);
 
   // label at the end
-  const endLabel = svg("text", { x: x(last) - 4, y: y(p50[last]) - 8, class: "res-end-label", "text-anchor": "end" }, root);
-  endLabel.textContent = `median ${money(p50[last])}`;
+  const endLabel = svg("text", { x: x(last) - 4, y: y(main[last]) - 8, class: "res-end-label", "text-anchor": "end" }, root);
+  endLabel.textContent = `${mainName} ${money(main[last])}`;
 
   // hover, crosshair + bands
   const cross = svg("line", { y1: MARGIN.top, y2: MARGIN.top + plotH, class: "res-cross", visibility: "hidden" }, root);
@@ -219,16 +226,17 @@ function drawEquity(container: HTMLElement, a: Analysis, bands: number[][]) {
     cross.setAttribute("x2", String(x(t)));
     cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", String(x(t)));
-    dot.setAttribute("cy", String(y(p50[t])));
+    dot.setAttribute("cy", String(y(main[t])));
     dot.setAttribute("visibility", "visible");
     tipRows(tip, `Bar ${t}`, [
+      ...(real ? [["Real", money(real[t])] as [string, string]] : []),
       ["95th pct", money(p95[t])],
       ["75th pct", money(p75[t])],
       ["Median", money(p50[t])],
       ["25th pct", money(p25[t])],
       ["5th pct", money(p5[t])],
     ]);
-    placeTip(tip, container, x(t), y(p50[t]));
+    placeTip(tip, container, x(t), y(main[t]));
   });
   const hide = () => {
     cross.setAttribute("visibility", "hidden");
@@ -278,13 +286,14 @@ function density(sorted: number[], points: number[], floor: number | null): { ys
   return { ys, bandwidth };
 }
 
-function drawDistribution(
+export function drawDistribution(
   container: HTMLElement,
   values: number[],
   format: (x: number) => string,    // axis labels
   tipFormat: (x: number) => string, // hovered value
   marker: number | null, // value to draw a line at
   floor: number | null,  // lowest possible value
+  real: number | null = null, // result of the real history
 ) {
   container.replaceChildren();
   const width = container.clientWidth;
@@ -301,7 +310,12 @@ function drawDistribution(
   const POINTS = 200;
   const { bandwidth } = density(sorted, [], floor);
   let lo = sorted[0] - 3 * bandwidth;
-  const hi = sorted[sorted.length - 1] + 3 * bandwidth;
+  let hi = sorted[sorted.length - 1] + 3 * bandwidth;
+  if (real !== null) {
+    // keep the real one in view
+    lo = Math.min(lo, real - bandwidth);
+    hi = Math.max(hi, real + bandwidth);
+  }
   if (floor !== null) lo = Math.max(lo, floor);
   const xs = Array.from({ length: POINTS }, (_, i) => lo + ((hi - lo) * i) / (POINTS - 1));
   const { ys } = density(sorted, xs, floor);
@@ -340,6 +354,19 @@ function drawDistribution(
   if (medianLabel.getAttribute("text-anchor") === "end") medianLabel.setAttribute("x", String(x(median) - 5));
   medianLabel.textContent = `median ${tipFormat(median)}`;
 
+  // mark the real one
+  if (real !== null) {
+    svg("line", { x1: x(real), x2: x(real), y1: MARGIN.top, y2: baseline, class: "res-real-mark" }, root);
+    const flip = x(real) > left + plotW - 90;
+    const label = svg("text", {
+      x: x(real) + (flip ? -5 : 5),
+      y: MARGIN.top + 26, // under the median label
+      class: "res-end-label",
+      "text-anchor": flip ? "end" : "start",
+    }, root);
+    label.textContent = `real ${tipFormat(real)}`;
+  }
+
   svg("line", { x1: left, x2: left + plotW, y1: baseline, y2: baseline, class: "res-axis" }, root);
 
   // hover, crosshair + share of paths
@@ -375,7 +402,7 @@ function drawDistribution(
 
 // ---------- tiles + tables ----------
 
-function tile(label: string, value: string, note: string): HTMLElement {
+export function tile(label: string, value: string, note: string): HTMLElement {
   const el = document.createElement("div");
   el.className = "res-tile";
   const l = document.createElement("span");
@@ -440,7 +467,7 @@ function renderStatsTable(table: HTMLTableElement, a: Analysis) {
   table.replaceChildren(head, body);
 }
 
-function renderTrades(list: HTMLElement, a: Analysis) {
+export function renderTrades(list: HTMLElement, a: Analysis) {
   const { count, wins, gross_win: grossWin, gross_loss: grossLoss } = a.trades;
   const losses = count - wins;
 
@@ -478,9 +505,12 @@ export function redrawResults() {
   drawDistribution(el("#res-dd-dist"), a.stats.map((s) => s.max_drawdown), (x) => pct(x, 0), (x) => pct(x, 1), null, 0);
 }
 
+export const analyse = (run: StrategyRun): Analysis =>
+  ({ start: run.starting_capital, steps: run.steps, paths: run.paths, stats: run.stats, trades: run.trades });
+
 // show a finished run, returns a summary
 export function showResults(run: StrategyRun): string {
-  const a: Analysis = { start: run.starting_capital, steps: run.steps, paths: run.paths, stats: run.stats, trades: run.trades };
+  const a = analyse(run);
   current = { a, bands: run.bands };
 
   el("#results-empty").hidden = true;
@@ -497,15 +527,18 @@ export function showResults(run: StrategyRun): string {
 }
 
 // keep the charts sized
-export function watchResultsSize() {
+export function watchSize(ids: string[], draw: () => void) {
   let pending = false;
   const observer = new ResizeObserver(() => {
     if (pending) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      redrawResults();
+      draw();
     });
   });
-  for (const id of ["#res-equity", "#res-ret-dist", "#res-dd-dist"]) observer.observe(el(id));
+  for (const id of ids) observer.observe(el(id));
 }
+
+export const watchResultsSize = () =>
+  watchSize(["#res-equity", "#res-ret-dist", "#res-dd-dist"], redrawResults);

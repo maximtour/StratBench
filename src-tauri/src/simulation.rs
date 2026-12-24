@@ -59,14 +59,23 @@ pub fn generate_n_sims(
 // simulate one ohlcv path from the sampled days
 // starts at the last real bar
 pub fn generate_ohlcv_sim(bars: &[Bar], days: &[usize]) -> Vec<SimBar> {
-    let last = &bars[bars.len() - 1];
+    ohlcv_path(bars, bars.len() - 1, days)
+}
+
+// build an ohlcv path from any real bar
+pub(crate) fn ohlcv_path(
+    bars: &[Bar],
+    first: usize, // bar to start at
+    days: &[usize],
+) -> Vec<SimBar> {
+    let first = &bars[first];
 
     let start = SimBar {
-        open: last.open,
-        high: last.high,
-        low: last.low,
-        close: last.close,
-        volume: last.volume,
+        open: first.open,
+        high: first.high,
+        low: first.low,
+        close: first.close,
+        volume: first.volume,
     };
 
     let mut path = Vec::with_capacity(days.len() + 1);
@@ -99,7 +108,16 @@ pub fn generate_ohlcv_sim(bars: &[Bar], days: &[usize]) -> Vec<SimBar> {
 // simulate one value path from the sampled days
 // starts at the last real value
 pub fn generate_value_sim(points: &[DataPoint], days: &[usize]) -> Vec<f64> {
-    let mut level = points[points.len() - 1].value;
+    value_path(points, points.len() - 1, days)
+}
+
+// build a value path from any real value
+pub(crate) fn value_path(
+    points: &[DataPoint],
+    first: usize, // value to start at
+    days: &[usize],
+) -> Vec<f64> {
+    let mut level = points[first].value;
 
     let mut path = Vec::with_capacity(days.len() + 1);
     path.push(level);

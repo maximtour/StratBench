@@ -1,4 +1,5 @@
 mod gradient; // gradient descent parameter search
+mod history; // real history and the luck test
 mod io; // importing and saving files
 pub mod models;
 mod optimisation; // brute-force parameter search
@@ -28,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init()) // file picker
         .manage(AppData::default())
         .invoke_handler(tauri::generate_handler![
+            history::run_history,
             io::import_csv,
             io::get_series,
             io::load_strategy,

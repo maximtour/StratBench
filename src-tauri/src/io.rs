@@ -374,7 +374,7 @@ pub async fn import_csv(
     Ok(summary)
 }
 
-// called by the view tab
+// called by the data tab
 #[tauri::command]
 pub fn get_series(ticker: String, state: State<'_, AppData>) -> Result<Series, String> {
     state

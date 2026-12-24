@@ -31,6 +31,8 @@ Get the Windows zip from the [latest release](https://github.com/maximtour/Strat
 | **Trades** | See every order on the chart of a simulated path. |
 | **Results** | Equity spread, final returns, max drawdowns and trade stats across all paths. |
 | **Walk forward optimisation** | Find the best parameters on one window of your data, test them on the next, then slide forward. Test every combination in your ranges, or let gradient descent start from your current settings and find better ones, then compare them on a heatmap and ranked list. |
+| **Real history** | Run the strategy on your data exactly as it happened. |
+| **Luck test** | Compare the real result with the same bars in random orders, to see if it could be luck. |
 | **Parallel runs** | Strategies and searches run across multiple processes. |
 
 ## Screens
@@ -52,7 +54,7 @@ All taken with the [example data and `lead_lag` strategy](#examples). The data i
   </tr>
 </table>
 
-### Simulated price
+### Paths
 
 <table>
   <tr>
@@ -79,7 +81,7 @@ The [first screenshot](#stratbench) shows the summary and equity spread. Further
 
 ![Distributions of returns and drawdowns, with a table of stats per path](screenshots/results-detail.png)
 
-### Optimisation
+### Optimise
 
 Hover over a variant to see all its results, or click it to use its parameters.
 
@@ -133,6 +135,7 @@ Hover over a variant to see all its results, or click it to use its parameters.
 3. **Strategy:** drop a strategy `.zip`.
 4. **Run strategy:** see how it did in the Trades and Results tabs.
 5. **Optimisation:** tick the parameters to search, set their ranges (brute force only, gradient descent starts from the Properties values), pick a window size (% of your data) and press **Run optimisation**. Each window's best parameters are tested on simulated paths of the next window.
+6. **Backtest:** test the strategy on your real history. Pick how many shuffles to compare with and press **Test real history**. It only needs data and a strategy, not simulations. A low p-value means few shuffles did as well as the real order.
 
 | CSV type | Columns |
 |---|---|
@@ -143,7 +146,7 @@ See [data_template](data_template) for an example of each.
 
 | Shortcut | Action |
 |---|---|
-| <kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>5</kbd> | Switch tabs |
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>6</kbd> | Switch tabs |
 | <kbd>Ctrl</kbd> + <kbd>G</kbd> | Generate simulations |
 | <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Run the strategy |
 

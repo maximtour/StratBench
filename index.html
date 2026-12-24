@@ -101,11 +101,12 @@
       <section class="panel viewport" aria-label="Charts and results">
         <div class="panel-title">
           <div id="view-tabs" class="tabs" role="tablist" aria-label="View">
-            <button id="tab-candles" class="tab active" role="tab" aria-selected="true" aria-controls="view-candles" title="Ctrl+1">View</button>
-            <button id="tab-paths" class="tab" role="tab" aria-selected="false" aria-controls="view-paths" tabindex="-1" title="Ctrl+2">Simulated price</button>
-            <button id="tab-trades" class="tab" role="tab" aria-selected="false" aria-controls="view-trades" tabindex="-1" title="Ctrl+3">Trades</button>
-            <button id="tab-results" class="tab" role="tab" aria-selected="false" aria-controls="view-results" tabindex="-1" title="Ctrl+4">Results</button>
-            <button id="tab-optimisation" class="tab" role="tab" aria-selected="false" aria-controls="view-optimisation" tabindex="-1" title="Ctrl+5">Optimisation</button>
+            <button id="tab-candles" class="tab active" role="tab" aria-selected="true" aria-controls="view-candles" title="Ctrl+1">Data</button>
+            <button id="tab-history" class="tab" role="tab" aria-selected="false" aria-controls="view-history" tabindex="-1" title="Ctrl+2">Backtest</button>
+            <button id="tab-paths" class="tab" role="tab" aria-selected="false" aria-controls="view-paths" tabindex="-1" title="Ctrl+3">Paths</button>
+            <button id="tab-trades" class="tab" role="tab" aria-selected="false" aria-controls="view-trades" tabindex="-1" title="Ctrl+4">Trades</button>
+            <button id="tab-results" class="tab" role="tab" aria-selected="false" aria-controls="view-results" tabindex="-1" title="Ctrl+5">Results</button>
+            <button id="tab-optimisation" class="tab" role="tab" aria-selected="false" aria-controls="view-optimisation" tabindex="-1" title="Ctrl+6">Optimise</button>
           </div>
         </div>
 
@@ -127,6 +128,13 @@
           <div id="opt-tabs" class="mode-toggle" role="group" aria-label="Optimisation" hidden>
             <button id="opt-tab-setup" class="mode-btn active" aria-pressed="true">Setup</button>
             <button id="opt-tab-results" class="mode-btn" aria-pressed="false">Results</button>
+          </div>
+          <div id="history-controls" class="trades-controls" hidden>
+            <label class="opt-control" title="Copies of your data with the bars in a random order. More give a finer luck test">Shuffles
+              <input id="history-shuffles" class="input" type="number" min="1" step="1" value="200" />
+            </label>
+            <button id="history-btn" class="sim-btn quiet-btn" disabled>Test real history</button>
+            <span id="history-hint" class="chart-hint" aria-live="polite"></span>
           </div>
           <span id="chart-hint" class="chart-hint" hidden>Scroll to zoom, drag to pan, double-click to fit</span>
           <span id="view-detail" class="title-detail"></span>
@@ -263,6 +271,33 @@
               <section class="res-card">
                 <h3 class="res-title">Trades, all paths</h3>
                 <dl id="res-trades" class="facts res-facts"></dl>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <div id="view-history" role="tabpanel" aria-labelledby="tab-history" class="viewport-body results-body" hidden>
+          <p id="history-empty" class="chart-empty">Run the strategy on your real data, and on shuffled copies of it to see if the result could be luck.</p>
+
+          <div id="history" class="results" hidden>
+            <div id="hist-tiles" class="res-tiles"></div>
+
+            <section class="res-card">
+              <h3 class="res-title">Equity on the real history</h3>
+              <p id="hist-equity-sub" class="res-sub"></p>
+              <div id="hist-equity" role="img" aria-label="Equity on the real history" class="res-chart res-chart-tall"></div>
+            </section>
+
+            <div class="res-pair res-pair-wide">
+              <section class="res-card">
+                <h3 class="res-title">Luck test</h3>
+                <p id="hist-luck-sub" class="res-sub"></p>
+                <div id="hist-luck" role="img" aria-label="Real return against the shuffled returns" class="res-chart"></div>
+                <p class="res-sub">If the parameters were optimised on this data, the real result is flattered and the test is too kind.</p>
+              </section>
+              <section class="res-card">
+                <h3 class="res-title">Trades, real history</h3>
+                <dl id="hist-trades" class="facts res-facts"></dl>
               </section>
             </div>
           </div>
