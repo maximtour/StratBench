@@ -48,12 +48,22 @@ const TECHNIQUES: Record<Kind, Technique> = {
   },
 };
 
+// how many bars of a date stay together
+const GROUP: Setting = {
+  key: "group_bars", label: "Number of consecutive bars", min: 1, max: 1_000_000, start: 2,
+  help: "Splits every date into groups of this many bars, in time order. The last group of a date gets the rest. Each group is always sampled whole. Use the number of bars in a day to keep whole days",
+};
+const DATES_HELP = "Splits every date into groups of bars that are always sampled together, in time order";
+const NO_DATES = "Needs a date in the time column, like 2024-01-31 or 1/31/2024";
+const ONE_BAR = "Needs data with more than one bar per date";
+
 const DEFAULT_KIND: Kind = "PolitisWhite"; // same default as models.rs
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(id)!;
 
 let kind: Kind = DEFAULT_KIND;
 let open = false; // settings folded out
+let together = false; // keep same dates together
 const values: Record<string, number> = {}; // value of every setting
 
 // ---------- tooltip ----------
@@ -98,7 +108,7 @@ function settingField(setting: Setting): HTMLLabelElement {
 
   const name = document.createElement("span");
   name.className = "field-label";
-  name.textContent = setting.label;
+  name.textContent = together ? setting.label.replace("(bars)", "(groups)") : setting.label;
 
   const input = document.createElement("input");
   input.id = `sampling-${setting.key}`;
@@ -114,6 +124,7 @@ function settingField(setting: Setting): HTMLLabelElement {
     if (input.value === "") return;
     const value = Math.round(Number(input.value));
     values[setting.key] = Math.min(setting.max, Math.max(setting.min, value));
+    if (value > setting.max) input.value = String(setting.max); // drop to the max right away
   });
   input.addEventListener("change", () => {
     const value = values[setting.key];
@@ -138,6 +149,12 @@ function refresh() {
   cog.hidden = list.length === 0;
   settings.hidden = list.length === 0 || !open;
   cog.setAttribute("aria-expanded", String(open));
+
+  // windows count groups when dates stay together
+  const group = $("#sampling-group");
+  group.replaceChildren(settingField(GROUP));
+  group.hidden = !together;
+  $<HTMLInputElement>("#sampling-dates").checked = together;
 }
 
 // ---------- public api ----------
@@ -151,6 +168,8 @@ export function initSampling() {
     for (const s of technique.settings) values[s.key] = s.start;
   }
   select.value = kind;
+  values[GROUP.key] = GROUP.start;
+  $("#sampling-dates-field").title = DATES_HELP;
 
   select.addEventListener("mouseenter", () => showTip(select));
   select.addEventListener("focus", () => showTip(select));
@@ -166,7 +185,43 @@ export function initSampling() {
     open = !open;
     refresh();
   });
+  $<HTMLInputElement>("#sampling-dates").addEventListener("change", (e) => {
+    together = (e.target as HTMLInputElement).checked;
+    refresh();
+  });
 
+  refresh();
+}
+
+// most bars in one date, a date is the part before the T or space, same as sampling.rs
+function mostBars(times: string[]): number {
+  let most = 0;
+  let count = 0;
+  let last = "";
+  for (const time of times) {
+    const date = time.split(/[T ]/, 1)[0];
+    count = date === last ? count + 1 : 1;
+    last = date;
+    most = Math.max(most, count);
+  }
+  return most;
+}
+
+// limit the group to the bars of a date, turn the toggle off if it can't do anything
+export function setSamplingDates(times: string[]) {
+  const hasDate = /^\d{1,4}([-/.])\d{1,2}\1\d{1,4}(?=[T ]|$)/.test(times[0] ?? "");
+  const most = mostBars(times);
+  const usable = hasDate && most > 1;
+
+  $<HTMLInputElement>("#sampling-dates").disabled = !usable;
+  $("#sampling-dates-field").title = usable ? DATES_HELP : hasDate ? ONE_BAR : NO_DATES;
+  if (usable) {
+    GROUP.max = most;
+    GROUP.label = `Number of consecutive bars (max ${most.toLocaleString()})`;
+    values[GROUP.key] = Math.min(values[GROUP.key], most);
+  } else {
+    together = false;
+  }
   refresh();
 }
 
@@ -174,6 +229,7 @@ export function initSampling() {
 export function getSampling(): Sampling {
   const sampling: Sampling = { kind };
   for (const s of TECHNIQUES[kind].settings) sampling[s.key] = values[s.key];
+  if (together) sampling[GROUP.key] = values[GROUP.key];
 
   return sampling;
 }

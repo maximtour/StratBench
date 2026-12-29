@@ -9,6 +9,7 @@ Everything StratBench does to analyse a strategy.
   - Single-value series add up the real changes.
 - **Politis-White sampling:** a stationary bootstrap that keeps runs of consecutive bars. The average run length comes from each series' autocorrelation, and the longest across tickers is used.
 - **Random Historic sampling:** picks single bars, or windows of a random size within your min and max, at a probability you set.
+- **Keep same dates together:** splits every date into groups of N consecutive bars, the last group gets the rest (N is at most the most bars seen in one date), and samples whole groups with either technique. With it on, window sizes count groups and Politis-White measures the run length on groups. The first group is never picked, because there is no bar before it.
 - **Cross-ticker links:** every ticker uses the same sampled bars, so same-bar relationships between them are kept.
 
 ## 2. Backtest on every path

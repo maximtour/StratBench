@@ -97,6 +97,14 @@ describe("dropping files", () => {
     expect(text("#strat-file-name")).toBe("my.ZIP");
   });
 
+  it("limits the consecutive bars to the most bars of a date", async () => {
+    await drop("C:\\data\\AAA.CSV", "/home/me/TMP.csv", "C:\\my.ZIP", "notes.txt");
+    await settle();
+    $("#sampling-dates").click();
+    enter("#sampling-group_bars", "40");
+    expect($<HTMLInputElement>("#sampling-group_bars").value).toBe("2");
+  });
+
   it("refuses other files", async () => {
     await drop("notes.txt", "data.csv.bak");
     expect(called("import_csv")).toEqual([]);

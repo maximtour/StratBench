@@ -25,7 +25,7 @@ Get the Windows zip from the [latest release](https://github.com/maximtour/Strat
 |---|---|
 | **Your own data** | Import OHLC or single-value CSVs, one per ticker, and view them as candles or lines. |
 | **Monte Carlo simulations** | Build new price paths from your real bars. Every ticker uses the same sampled bars, so they keep moving together. |
-| **Two sampling techniques** | Polis-White keeps runs of consecutive bars and picks their length from the data. Random Historic picks single bars or windows. |
+| **Two sampling techniques** | Polis-White keeps runs of consecutive bars and picks their length from the data. Random Historic picks single bars or windows. Both can keep bars of the same date together. |
 | **Python strategies** | Go long or short on any number of tickers. |
 | **Trading costs** | Set commission and slippage per strategy. |
 | **Trades** | See every order on the chart of a simulated path. |

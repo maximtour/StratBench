@@ -6,7 +6,7 @@ import { initHeatmap } from "./heatmap";
 import { barsToTime, setBarsPerYear } from "./scale";
 import { addArrowKeys, pressButton, selectTab } from "./tabs";
 import { initResize } from "./resize";
-import { getSampling, initSampling } from "./sampling";
+import { getSampling, initSampling, setSamplingDates } from "./sampling";
 import { initProgress, isCancelled, runWithProgress } from "./progress";
 import { initOptimisation, refreshOptimisation, setOptimisationData, setOptimisationStrategy } from "./optimisation";
 import { CandleChart, shortTime, type Bar, type TradeMarker } from "./candles";
@@ -426,6 +426,7 @@ window.addEventListener("DOMContentLoaded", () => {
     candleCanvas.hidden = false;
     readout.hidden = false;
     candleChart.setBars(toBars(series), series.kind === "value");
+    return series;
   }
 
   // ---------- monte carlo chart ----------
@@ -916,7 +917,8 @@ window.addEventListener("DOMContentLoaded", () => {
       const ohlcCount = summary.tickers.filter((t) => t.kind === "ohlc").length;
       setOptimisationData(ohlcCount, summary.tickers.length - ohlcCount, summary.rows);
       resetPaths();
-      await loadSeries(currentTicker);
+      const series = await loadSeries(currentTicker);
+      setSamplingDates(series.rows.map((row) => row.time));
       setView("candles");
       updateMonteCarlo();
       setDropZone(dropZone, fileName, label, "has-file");

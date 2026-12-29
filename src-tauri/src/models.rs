@@ -151,6 +151,15 @@ impl Series {
         }
     }
 
+    // only keep the last row of each group
+    pub fn last_rows(&self, groups: &[Range<usize>]) -> Series {
+        let ends = groups.iter().map(|group| group.end - 1);
+        match self {
+            Series::Ohlc(bars) => Series::Ohlc(ends.map(|i| bars[i].clone()).collect()),
+            Series::Value(points) => Series::Value(ends.map(|i| points[i].clone()).collect()),
+        }
+    }
+
     // close or value
     pub fn level(&self, i: usize) -> f64 {
         match self {
@@ -235,6 +244,7 @@ pub struct SamplingSettings {
     pub window_percent: f64, // chance to pick a window, 0 to 100
     pub window_min: usize,   // min bars per window
     pub window_max: usize,   // max bars per window
+    pub group_bars: usize,   // bars of a date that stay together, 0 = off
 }
 
 impl Default for SamplingSettings {
@@ -243,6 +253,7 @@ impl Default for SamplingSettings {
             window_percent: 0.0, // single bars only
             window_min: 1,
             window_max: 1,
+            group_bars: 0,
         }
     }
 }

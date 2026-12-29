@@ -96,6 +96,98 @@ describe("settings", () => {
   });
 });
 
+describe("keep same dates together", () => {
+  const toggle = () => $<HTMLInputElement>("#sampling-dates");
+
+  it("is off and hides its input at the start", () => {
+    expect(toggle().checked).toBe(false);
+    expect($("#sampling-group").hidden).toBe(true);
+    expect(sampling.getSampling()).not.toHaveProperty("group_bars");
+  });
+
+  it("shows the input and sends it when on", () => {
+    toggle().click();
+    expect($("#sampling-group").hidden).toBe(false);
+    expect(text("#sampling-group .field-label")).toBe("Number of consecutive bars");
+    setBox("group_bars", "6");
+    expect(sampling.getSampling()).toEqual({ kind: "PolitisWhite", group_bars: 6 });
+  });
+
+  it("remembers the number after switching off and on", () => {
+    toggle().click();
+    setBox("group_bars", "6");
+    toggle().click();
+    expect($("#sampling-group").hidden).toBe(true);
+    expect(sampling.getSampling()).toEqual({ kind: "PolitisWhite" });
+    toggle().click();
+    expect(sampling.getSampling().group_bars).toBe(6);
+  });
+
+  it.each([["0", 1], ["-3", 1], ["2.6", 3], ["", 2], ["99999999", 1_000_000]])("turns %s into %s", (typed, expected) => {
+    toggle().click();
+    setBox("group_bars", typed);
+    expect(sampling.getSampling().group_bars).toBe(expected);
+  });
+
+  it("works with random historic, whose windows then count groups", () => {
+    pick("RandomHistoric");
+    toggle().click();
+    expect(sampling.getSampling()).toEqual({
+      kind: "RandomHistoric", window_percent: 0, window_min: 20, window_max: 20, group_bars: 2,
+    });
+    expect(texts("#sampling-settings .field-label")).toContain("Min window size (groups)");
+    toggle().click();
+    expect(texts("#sampling-settings .field-label")).toContain("Min window size (bars)");
+  });
+
+  it.each(["2024-07-10T00:00:00", "2024-07-10", "1/2/2024 09:30", "02.01.2024 09:30"])("is allowed for %s", (time) => {
+    sampling.setSamplingDates([time, time]);
+    expect(toggle().disabled).toBe(false);
+  });
+
+  // bars per date, like 2024-01-01T09:00
+  const dates = (...counts: number[]) =>
+    counts.flatMap((count, d) => Array.from({ length: count }, (_, b) => `2024-01-0${d + 1}T0${b}:00`));
+
+  it("drops to the most bars of a date, already while typing", () => {
+    toggle().click();
+    sampling.setSamplingDates(dates(3, 7, 5));
+    expect(text("#sampling-group .field-label")).toBe("Number of consecutive bars (max 7)");
+    enter("#sampling-group_bars", "40");
+    expect($<HTMLInputElement>("#sampling-group_bars").value).toBe("7");
+    expect(sampling.getSampling().group_bars).toBe(7);
+    setBox("group_bars", "6");
+    expect(sampling.getSampling().group_bars).toBe(6);
+  });
+
+  it("drops when new data has fewer bars", () => {
+    toggle().click();
+    sampling.setSamplingDates(dates(7, 7));
+    setBox("group_bars", "6");
+    sampling.setSamplingDates(dates(4, 2));
+    expect($<HTMLInputElement>("#sampling-group_bars").value).toBe("4");
+    expect(sampling.getSampling().group_bars).toBe(4);
+  });
+
+  it("switches off for one bar per date, and keeps the number", () => {
+    toggle().click();
+    sampling.setSamplingDates(dates(1, 1, 1));
+    expect(toggle().disabled).toBe(true);
+    expect(sampling.getSampling()).not.toHaveProperty("group_bars");
+    sampling.setSamplingDates(dates(2, 2));
+    toggle().click();
+    expect(sampling.getSampling().group_bars).toBe(2);
+  });
+
+  it.each([["1720569600"], ["09:30:00"], ["bar 1"], []])("switches off without a date: %s", (...times) => {
+    toggle().click();
+    sampling.setSamplingDates([...times, ...times]);
+    expect(toggle().disabled).toBe(true);
+    expect($("#sampling-group").hidden).toBe(true);
+    expect(sampling.getSampling()).not.toHaveProperty("group_bars");
+  });
+});
+
 describe("tooltip", () => {
   it.each([["mouseenter", "mouseleave"], ["focus", "blur"]])("shows on %s and hides on %s", (show, hide) => {
     $("#sampling-select").dispatchEvent(new Event(show));

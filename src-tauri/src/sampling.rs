@@ -1,6 +1,7 @@
 // picks the real days each simulated path is made of
 use rand::Rng;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::models::{CarlosSamplingTechnique, Sampling, SamplingSettings, Series};
 
@@ -28,10 +29,44 @@ pub fn sample_days(
     num_sims: usize,
     horizon: usize, // days per path
 ) -> Vec<Vec<usize>> {
-    let series: Vec<&Series> = series.values().collect();
+    let all: Vec<&Series> = series.values().collect();
     let sample = sampler(sampling.kind);
+    let settings = &sampling.settings;
 
-    sample(&series, num_sims, horizon, &sampling.settings)
+    // the first ticker has the dates, same as the data tab
+    let first = series.iter().min_by_key(|(name, _)| *name);
+    let Some((_, dates)) = first.filter(|_| settings.group_bars > 0) else {
+        return sample(&all, num_sims, horizon, settings);
+    };
+
+    // sample groups like they're bars, then unfold them
+    let groups = group_bars(dates, shortest_series(&all), settings.group_bars);
+    let grouped: Vec<Series> = all.iter().map(|s| s.last_rows(&groups)).collect();
+    let paths = sample(&grouped.iter().collect::<Vec<_>>(), num_sims, horizon, settings);
+
+    paths
+        .iter()
+        .map(|path| path.iter().flat_map(|&g| groups[g].clone()).take(horizon).collect())
+        .collect()
+}
+
+// split every date into groups of `size` bars, the last one gets the rest
+fn group_bars(series: &Series, len: usize, size: usize) -> Vec<Range<usize>> {
+    let date = |i| series.time(i).and_then(|time| time.split(['T', ' ']).next());
+
+    let mut groups: Vec<Range<usize>> = Vec::new();
+    for i in 0..len {
+        match groups.last_mut() {
+            Some(group) if group.len() < size && date(group.start) == date(i) => group.end = i + 1,
+            _ => groups.push(i..i + 1),
+        }
+    }
+
+    // the first group is never picked, so we need a second one
+    if groups.len() == 1 {
+        groups.push(1..len);
+    }
+    groups
 }
 
 // ctrl+g can skip the ui check for this

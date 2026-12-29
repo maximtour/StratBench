@@ -11,6 +11,7 @@ fn windows(percent: f64, min: usize, max: usize) -> SamplingSettings {
         window_percent: percent,
         window_min: min,
         window_max: max,
+        ..Default::default()
     }
 }
 
@@ -227,6 +228,81 @@ fn politis_white_keeps_runs_of_sticky_data() {
     let paths = sample_politis_white(&[&series], 1, 2000, &SamplingSettings::default());
 
     assert!(steps_in_order(&paths[0], 1000) > 1500);
+}
+
+// ---------- same dates together ----------
+
+// one bar per count, `counts[d]` bars on date d
+fn dated(counts: &[usize]) -> Series {
+    let total = counts.iter().sum();
+    let mut rows = points(&vec![1.0; total]);
+    let dates = counts.iter().enumerate().flat_map(|(d, &count)| (0..count).map(move |b| (d, b)));
+    for (row, (d, b)) in rows.iter_mut().zip(dates) {
+        row.time = format!("2024-01-{:02}T{:02}:{:02}:00", d + 1, b / 60, b % 60);
+    }
+    Series::Value(rows)
+}
+
+fn grouped(kind: CarlosSamplingTechnique, size: usize) -> Sampling {
+    Sampling {
+        kind,
+        settings: SamplingSettings { group_bars: size, ..Default::default() },
+    }
+}
+
+#[test]
+fn a_date_splits_into_groups_plus_the_rest() {
+    let sizes: Vec<usize> = group_bars(&dated(&[40, 40]), 80, 6).iter().map(Range::len).collect();
+    assert_eq!(sizes, [6, 6, 6, 6, 6, 6, 4, 6, 6, 6, 6, 6, 6, 4]);
+}
+
+#[test]
+fn groups_never_cross_a_date() {
+    assert_eq!(group_bars(&dated(&[2, 1, 3]), 6, 2), [0..2, 2..3, 3..5, 5..6]);
+    assert_eq!(group_bars(&dated(&[2, 1, 3]), 6, 100), [0..2, 2..3, 3..6]);
+}
+
+#[test]
+fn dates_can_end_with_a_space() {
+    let mut rows = points(&[1.0; 3]);
+    for (row, time) in rows.iter_mut().zip(["1/2/2024 09:30", "1/2/2024 16:00", "1/3/2024 09:30"]) {
+        row.time = time.to_string();
+    }
+    assert_eq!(group_bars(&Series::Value(rows), 3, 5), [0..2, 2..3]);
+}
+
+#[test]
+fn whole_groups_are_sampled_in_order() {
+    let series = HashMap::from([("AAA".to_string(), dated(&[2; 20]))]);
+    for kind in KINDS {
+        let paths = sample_days(&series, &grouped(kind, 2), 20, 101);
+        for path in &paths {
+            assert_eq!(path.len(), 101);
+            for pair in path.chunks(2) {
+                assert_eq!(pair[0] % 2, 0, "a day starts with its first bar");
+                assert!(pair.len() == 1 || pair[1] == pair[0] + 1);
+            }
+        }
+        // not just one day after the other
+        assert!(paths.iter().any(|p| steps_in_order(p, 40) < 100));
+    }
+}
+
+#[test]
+fn every_ticker_can_be_shorter_than_the_dates() {
+    let series = HashMap::from([("AAA".to_string(), dated(&[2; 20])), ("BBB".to_string(), dated(&[2; 5]))]);
+    for kind in KINDS {
+        let paths = sample_days(&series, &grouped(kind, 2), 5, 50);
+        assert!(paths.iter().flatten().all(|&day| day < 10));
+    }
+}
+
+#[test]
+fn one_group_still_works() {
+    let series = HashMap::from([("AAA".to_string(), dated(&[4]))]);
+    for kind in KINDS {
+        assert_eq!(sample_days(&series, &grouped(kind, 9), 1, 7), [[1, 2, 3, 1, 2, 3, 1]]);
+    }
 }
 
 // ---------- edge cases of both ----------
